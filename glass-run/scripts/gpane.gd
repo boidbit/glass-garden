@@ -27,3 +27,4 @@ var prism := false             # a prism node (shoot it: the panes of its colour
 var sag := 0.0
 var bonus := 0          # extra score: glass that is only there to be broken, not in your way
 var pivot := Vector2.INF  # where it turns about, if it turns
+var vel := Vector3.ZERO   # how fast it is moving (an animal running at you): its pieces fly on with it

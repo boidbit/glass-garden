@@ -9,18 +9,20 @@ const Y0 := 0.05
 const Y1 := 3.9
 const HALF := 6.2   # half the width of a door
 
+# the new shapes of glass, for mixing into the runs (the hand-made rooms too)
+const SHAPES := ["honeycomb", "arches", "diamonds", "crystals", "bubbles", "star", "crusher", "gears", "conveyor", "ferris", "pistons"]
 # what unlocks when (by room in the endless run)
 const POOL := [
-	["pane", "split", "grid", "layers", "stack", "color_row", "tempered", "frosted"],
-	["slide", "doors", "rise", "hinge", "weak", "laminated", "shy", "blocks"],
-	["spinner", "rotor", "pendulum", "prism", "mirror", "orbit", "blast"],
-	["snake", "shield", "grille", "collapse", "halves"],
+	["pane", "split", "grid", "layers", "stack", "color_row", "tempered", "frosted", "honeycomb", "arches"],
+	["slide", "doors", "rise", "hinge", "weak", "laminated", "shy", "blocks", "diamonds", "crystals", "conveyor", "pistons"],
+	["spinner", "rotor", "pendulum", "prism", "mirror", "orbit", "blast", "star", "bubbles", "crusher", "gears"],
+	["snake", "shield", "grille", "collapse", "halves", "ferris"],
 	["flyin", "shutters", "revolving", "charge"],
 ]
 # the ones that look right floating in the open sky (nothing standing on a floor or hanging from a roof)
-const SKY_OK := ["giant", "slide_block", "fall_blocks", "scissors", "saw_disc", "diag_blade", "blade_line", "chessboard", "tile_rain", "rot_grid", "hole_glass", "tube", "twotone", "domino", "blocks", "pane", "split", "grid", "layers", "stack", "color_row", "tempered", "frosted", "slide", "rise", "hinge", "weak", "laminated", "shy", "spinner", "rotor", "prism", "mirror", "orbit", "blast", "snake", "shield", "halves", "flyin", "charge", "shutters"]
+const SKY_OK := ["giant", "slide_block", "fall_blocks", "scissors", "saw_disc", "diag_blade", "blade_line", "chessboard", "tile_rain", "rot_grid", "hole_glass", "tube", "twotone", "domino", "blocks", "pane", "split", "grid", "layers", "stack", "color_row", "tempered", "frosted", "slide", "rise", "hinge", "weak", "laminated", "shy", "spinner", "rotor", "prism", "mirror", "orbit", "blast", "snake", "shield", "halves", "flyin", "charge", "shutters", "honeycomb", "arches", "diamonds", "bubbles", "star", "crusher", "gears", "conveyor", "ferris"]
 # gentler ones for the calm mode
-const CALM := ["pane", "split", "grid", "layers", "stack", "color_row", "tempered", "slide", "rise", "spinner", "orbit", "prism", "blast", "collapse", "halves", "rotor"]
+const CALM := ["pane", "split", "grid", "layers", "stack", "color_row", "tempered", "slide", "rise", "spinner", "orbit", "prism", "blast", "collapse", "halves", "rotor", "honeycomb", "arches", "diamonds", "bubbles", "conveyor", "ferris"]
 
 
 static func pool_for(room: int) -> Array:
@@ -36,6 +38,9 @@ static func full(x0 := -W, x1 := W) -> PackedVector2Array:
 
 ## every obstacle, and then what holds its glass up (frames, rails, posts, axles)
 static func build(G, type: String, d: float, r: int) -> void:
+	if type in ANIMALS:
+		animal(G, type, d, r)
+		return
 	var n0: int = G.gates.size()
 	_build(G, type, d, r)
 	G.mount(n0, type)
@@ -508,6 +513,158 @@ static func _build(G, type: String, d: float, r: int) -> void:
 					var col := c0 if (i == 1 or i == 2 or randf() < 0.4) else c1
 					G.pane(gi, Glass.rect(x0 + 0.03, x0 + 1.17, Y0, Y1), dz, "mid", col)
 
+		# ---- shapes of glass ----
+		"honeycomb":
+			# a wall of glass cells, six-sided like a honeycomb; the one in the middle is thick
+			for cx in 5:
+				for cy in 4:
+					var c := Vector2(-2.0 + cx * 1.0, 0.75 + cy * 1.14 + (0.57 if cx % 2 == 1 else 0.0))
+					if c.y > 4.1:
+						continue
+					var mid := cx == 2 and cy == 1
+					G.pane(g, Glass.ngon(6, 0.62, c), d, "thick" if mid and r >= 2 else ["thin", "mid"][(cx + cy) % 2])
+		"arches":
+			# three tall pointed church windows side by side, one of them frosted
+			var fr := randi() % 3
+			for i in 3:
+				var x0 := -W + i * 1.6
+				G.pane(g, Glass.arch(x0 + 0.05, x0 + 1.55, Y0, 2.6), d, "frosted" if i == fr else ("laminated" if r >= 3 and i == 1 else "mid"))
+		"diamonds":
+			# diamonds of glass, turned on their points, bobbing up and down
+			for cx in 3:
+				for cy in 2:
+					var c := Vector2(-1.6 + cx * 1.6, 1.3 + cy * 1.9)
+					var p: GPane = G.pane(g, Glass.moved(Glass.turned(Glass.rect(-0.62, 0.62, -0.62, 0.62), PI * 0.25), c), d, "tempered" if (cx + cy) % 2 == 0 else "mid")
+					var sp := randf_range(1.2, 2.0)
+					var ph := g.ph + cx * 0.9 + cy * 1.7
+					p.move = func(pp: GPane, t: float, _a: float): pp.node.transform = pp.base.translated(Vector3(0, sin(t * sp + ph) * 0.35, 0))
+		"crystals":
+			# spikes of crystal growing up out of the floor as you come
+			var xs := [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5]
+			for i in xs.size():
+				var x: float = xs[i]
+				var h := randf_range(2.2, 4.4)
+				var shard := PackedVector2Array([Vector2(x - 0.42, Y0), Vector2(x + 0.42, Y0), Vector2(x + 0.26, h - 0.6), Vector2(x, h), Vector2(x - 0.26, h - 0.6)])
+				var p: GPane = G.pane(g, shard, d + randf_range(-0.4, 0.4), "thick" if r >= 4 and i % 3 == 0 else ["thin", "mid"].pick_random())
+				var late := randf_range(0.0, 5.0)
+				var depth := h + 0.3
+				p.move = func(pp: GPane, _t: float, ahead: float):
+					var k := clampf((ahead - 9.0 - late) / 8.0, 0.0, 1.0)
+					pp.node.transform = pp.base.translated(Vector3(0, -depth * k * k, 0))
+		"bubbles":
+			# round glass bubbles of all sizes floating in the way
+			var spots := [Vector2(-1.7, 1.2), Vector2(0.0, EYE), Vector2(1.7, 1.4), Vector2(-1.3, 3.5), Vector2(1.4, 3.6)]
+			for c in spots:
+				var rad := randf_range(0.5, 0.95)
+				var p: GPane = G.pane(g, Glass.ngon(14, rad, c), d + randf_range(-0.8, 0.8), ["thin", "mid", "tempered"].pick_random())
+				var sp := randf_range(0.8, 1.5)
+				var ph := randf() * TAU
+				p.move = func(pp: GPane, t: float, _a: float): pp.node.transform = pp.base.translated(Vector3(cos(t * sp * 0.7 + ph) * 0.3, sin(t * sp + ph) * 0.45, 0))
+		"star":
+			# a star of glass turning slowly: break the middle and its six points go with it
+			var hub := Vector2(0, EYE)
+			var w := randf_range(0.4, 0.8 + minf(r, 6) * 0.08) * s
+			var core: GPane = G.pane(g, Glass.ngon(6, 0.72, hub, PI / 6.0), d, "mid")
+			core.move = func(pp: GPane, t: float, _a: float): G.spin_about(pp, hub, t * w)
+			var tip := PackedVector2Array([Vector2(0.62, -0.36), Vector2(2.0, 0.0), Vector2(0.62, 0.36)])
+			var pts := []
+			for i in 6:
+				var p: GPane = G.pane(g, Glass.moved(tip, hub), d + 0.04, "thick" if r >= 4 and i % 2 == 0 else "thin", -1, false)
+				var off := TAU * i / 6.0
+				p.move = func(pp: GPane, t: float, _a: float): G.spin_about(pp, hub, off + t * w)
+				pts.append(p)
+			core.on_break = func(): G.chain_break(pts, "Star down", 2)
+		# ---- machines of glass ----
+		"crusher":
+			# two thick plates, top and bottom, that slam shut across your eyes and open again: time it, or break one
+			var top: GPane = G.pane(g, Glass.rect(-W, W, EYE - 0.02, 4.6), d, "thick")
+			var bot: GPane = G.pane(g, Glass.rect(-W, W, Y0, EYE + 0.02), d + 0.02, "thick")
+			G.link([top, bot])
+			var sp := randf_range(0.38, 0.5) + minf(r, 6) * 0.02
+			var ph := randf()
+			var shut := [false]
+			for i in 2:
+				var sd := 1.0 if i == 0 else -1.0
+				var p: GPane = top if i == 0 else bot
+				p.move = func(pp: GPane, t: float, ahead: float):
+					var k := _crush_open(fposmod(t * sp + ph, 1.0))
+					pp.node.transform = pp.base.translated(Vector3(0, sd * 2.5 * k, 0))
+					if sd > 0.0:
+						if k < 0.05 and not shut[0] and ahead < 40.0:
+							shut[0] = true
+							G.thump(pp.node.global_transform.origin)
+						elif k > 0.5:
+							shut[0] = false
+			for sd in [-1.0, 1.0]:
+				_machine_box(G, g, Vector3(sd * (W + 0.35), 2.4, -d), Vector3(0.5, 4.8, 0.6))
+		"gears":
+			# a big glass gear turning at one side, its teeth sweeping through the middle; a small one turning with it
+			var hub := Vector2(s * 1.6, EYE)
+			var w := randf_range(0.7, 1.0 + minf(r, 6) * 0.06) * (1.0 if randf() < 0.5 else -1.0)
+			var disc: GPane = G.pane(g, Glass.ngon(12, 0.9, hub), d, "thick" if r >= 3 else "mid")
+			disc.move = func(pp: GPane, t: float, _a: float): G.spin_about(pp, hub, t * w)
+			var teeth := []
+			var tooth := Glass.rect(0.85, 1.95, -0.22, 0.22)
+			for i in 6:
+				var p: GPane = G.pane(g, Glass.moved(tooth, hub), d + 0.03, "mid")
+				var off := TAU * i / 6.0
+				p.move = func(pp: GPane, t: float, _a: float): G.spin_about(pp, hub, off + t * w)
+				teeth.append(p)
+			var hub2 := Vector2(-s * 1.5, EYE + 2.3)
+			var w2 := -w * 1.6
+			var small: GPane = G.pane(g, Glass.ngon(10, 0.55, hub2), d + 0.06, "mid", -1, false)
+			small.move = func(pp: GPane, t: float, _a: float): G.spin_about(pp, hub2, t * w2)
+			for i in 5:
+				var p: GPane = G.pane(g, Glass.moved(Glass.rect(0.5, 1.05, -0.16, 0.16), hub2), d + 0.08, "thin", -1, false)
+				var off := TAU * i / 5.0
+				p.move = func(pp: GPane, t: float, _a: float): G.spin_about(pp, hub2, off + t * w2)
+				teeth.append(p)
+			disc.on_break = func(): G.chain_break(teeth + [small], "Gears down", 2)
+		"conveyor":
+			# a belt across the top of the way carrying hanging panes from one side to the other
+			var n := 4
+			var gap := 3.2
+			var span := gap * n
+			var sp := randf_range(1.6, 2.4 + minf(r, 6) * 0.15) * s
+			for i in n:
+				var p: GPane = G.pane(g, Glass.rect(-0.65, 0.65, 0.6, 3.9), d, "thick" if r >= 3 and i % 2 == 1 else "mid")
+				var o0 := i * gap
+				p.move = func(pp: GPane, t: float, _a: float):
+					var x := fposmod(o0 + t * sp, span) - span * 0.5
+					pp.node.transform = pp.base.translated(Vector3(x, 0, 0))
+			_machine_box(G, g, Vector3(0, 4.15, -d), Vector3(span, 0.22, 0.5))
+			for sd in [-1.0, 1.0]:
+				_machine_box(G, g, Vector3(sd * span * 0.5, 4.15, -d), Vector3(0.6, 0.6, 0.6))
+		"ferris":
+			# a glass wheel with cabins going round it; its hub sits right in your way: break it and the lot comes down
+			var hub := Vector2(0, 2.95)
+			var core: GPane = G.pane(g, Glass.ngon(8, 0.85, hub, PI / 8.0), d, "thick" if r >= 4 else "mid")
+			var w := randf_range(0.45, 0.7) * s
+			var rest := []
+			for i in 6:
+				var off := TAU * i / 6.0
+				var spoke: GPane = G.pane(g, Glass.moved(Glass.rect(0.8, 2.1, -0.06, 0.06), hub), d + 0.05, "thin", -1, false)
+				spoke.move = func(pp: GPane, t: float, _a: float): G.spin_about(pp, hub, off + t * w)
+				rest.append(spoke)
+				var cab: GPane = G.pane(g, Glass.ngon(6, 0.42, hub + Vector2(2.1, 0)), d + 0.1, "mid", -1, false)
+				cab.move = func(pp: GPane, t: float, _a: float):
+					var a := off + t * w
+					pp.node.transform = pp.base.translated(Vector3(cos(a) * 2.1 - 2.1, sin(a) * 2.1, 0))
+				rest.append(cab)
+			core.on_break = func(): G.chain_break(rest, "Wheel down", 2)
+		"pistons":
+			# glass rams punching out of the walls one after another, like a machine keeping time
+			var sp := randf_range(0.42, 0.55) + minf(r, 6) * 0.02
+			for i in 3:
+				var dz := d + i * 5.0
+				var gi: GGate = g if i == 0 else G.new_gate("pistons", dz)
+				var sd := (1.0 if i % 2 == 0 else -1.0) * s
+				var p: GPane = G.pane(gi, Glass.rect(-1.7, 1.7, Y0, 3.9), dz, "block" if r >= 4 else "thick")
+				var ph := i * 0.33
+				p.move = func(pp: GPane, t: float, _a: float):
+					var k := _ram_out(fposmod(t * sp + ph, 1.0))
+					pp.node.transform = pp.base.translated(Vector3(sd * 5.2 * (1.0 - k), 0, 0))
+				_machine_box(G, gi, Vector3(sd * (W + 3.4), 2.0, -dz), Vector3(1.0, 4.2, 1.0))
 
 ## two door leaves that move as you come: "open" slide apart, "close" slide together, "stick" start to open and stop
 static func _doors(G, g: GGate, d: float, how: String, r: int) -> void:
@@ -568,3 +725,339 @@ static func _finale(G, d: float, style := "neon") -> void:
 		p.move = func(pp: GPane, t: float, _a: float): G.spin_about(pp, Vector2(0, EYE), off + t * 0.35)
 		rest.append(p)
 	core.on_break = func(): G.finale_break(rest, d)
+
+
+## the crusher's cycle (0..1 of a turn): open most of the time, a fast slam, held shut a moment, slowly open
+static func _crush_open(u: float) -> float:
+	if u < 0.5:
+		return 1.0
+	if u < 0.58:
+		return 1.0 - (u - 0.5) / 0.08
+	if u < 0.74:
+		return 0.0
+	var k := (u - 0.74) / 0.26
+	return k * k * (3.0 - 2.0 * k)
+
+
+## a ram's cycle: a fast punch out, held out, then back into the wall and a rest there
+static func _ram_out(u: float) -> float:
+	if u < 0.08:
+		return u / 0.08
+	if u < 0.4:
+		return 1.0
+	if u < 0.6:
+		var k := 1.0 - (u - 0.4) / 0.2
+		return k * k * (3.0 - 2.0 * k)
+	return 0.0
+
+
+## a steel box of a machine (housing, belt, roller), kept with the gate
+static func _machine_box(G, g: GGate, at: Vector3, size: Vector3) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	Worlds.box(st, Vector3.ZERO, size, Color("5a636d"))
+	st.set_material(Worlds.lit_mat)
+	var m := MeshInstance3D.new()
+	m.mesh = st.commit()
+	m.position = at
+	G.decor(g, m)
+
+
+# ---------- animals of glass, running at you ----------
+const ANIMALS := ["wolf", "bull", "deer", "bird", "fish"]
+const ANIMAL_NAMES := {"wolf": "WOLF", "bull": "BULL", "deer": "STAG", "bird": "HAWK", "fish": "LEAPING FISH"}
+const ANIMAL_SKY := ["bird", "fish"]
+
+
+## a glass animal running at you, made of many small pieces of glass on a skeleton that moves the way an
+## animal does (legs in the order of its gait, knees that bend, a body that rises, pitches and leans into
+## its turns). Built at d, where it meets you: it starts far beyond, comes at you, and in the last thirty
+## metres turns into your lane. Its head breaks the whole of it; a leg or an ear can be shot off on its own.
+static func animal(G, kind: String, d: float, r: int) -> void:
+	var g: GGate = G.new_gate(kind, d)
+	# bones: name -> [parent, pivot (x, y, z behind d), axis, what moves it, phase (0..1), amount]
+	var bones := {"root": ["", Vector3(0, 1.3, 0.8), Vector3.RIGHT, "root", 0.0, 0.0]}
+	# parts: [polygon, kind of glass, plane ("f" facing you, "top", "side"), where (z behind d for "f";
+	#         the corner of the plane for the others), bone, in the way?]
+	var parts := []
+	var head := 0
+	var A := {"run": 0.55, "gait": 9.0, "weave": 0.7, "hop": 0.16, "pitch": 0.05, "style": "gallop"}
+	match kind:
+		"wolf":
+			A = {"run": 0.6, "gait": 10.0, "weave": 0.7, "hop": 0.14, "pitch": 0.06, "style": "gallop"}
+			_quadruped(bones, parts, {"w": 0.55, "chest": [1.0, 1.62], "len": 1.6, "fx": 0.3, "hx": 0.4, "hip": 1.15, "knee": 0.6, "lw": 0.09, "lean": "slim"})
+			head = parts.size()
+			bones["neck"] = ["root", Vector3(0, 1.7, 0.2), Vector3.RIGHT, "neck", 0.0, 0.07]
+			bones["head"] = ["neck", Vector3(0, 2.0, 0.1), Vector3.RIGHT, "head", 0.0, 0.08]
+			parts.append([PackedVector2Array([Vector2(-0.5, 2.0), Vector2(-0.2, 1.78), Vector2(0.2, 1.78), Vector2(0.5, 2.0), Vector2(0.42, 2.5), Vector2(-0.42, 2.5)]), "beast", "f", 0.05, "head", true])
+			parts.append([PackedVector2Array([Vector2(-0.2, 1.72), Vector2(0.2, 1.72), Vector2(0.15, 2.06), Vector2(-0.15, 2.06)]), "beast", "f", -0.3, "head", false, true])
+			parts.append([Glass.ngon(6, 0.075, Vector2(0, 1.98)), "beast_hard", "f", -0.34, "head", false, true])
+			for sd in [-1.0, 1.0]:
+				parts.append([Glass.ngon(6, 0.075, Vector2(sd * 0.2, 2.24)), "eye", "f", 0.0, "head", false, true])
+				bones["ear%d" % sd] = ["head", Vector3(sd * 0.28, 2.45, 0.08), Vector3.FORWARD, "ear", 0.2 if sd > 0 else 0.0, 0.12]
+				parts.append([_tri(Vector2(sd * 0.45, 2.42), Vector2(sd * 0.12, 2.5), Vector2(sd * 0.36, 3.05)), "beast", "f", 0.08, "ear%d" % sd, false])
+			parts.append([PackedVector2Array([Vector2(-0.62, 1.45), Vector2(0.62, 1.45), Vector2(0.58, 1.85), Vector2(0.3, 2.02), Vector2(-0.3, 2.02), Vector2(-0.58, 1.85)]), "beast_hard", "f", 0.25, "neck", false])
+			bones["tail"] = ["root", Vector3(0, 1.62, 1.75), Vector3.FORWARD, "tail", 0.0, 0.45]
+			parts.append([PackedVector2Array([Vector2(-0.08, 1.6), Vector2(0.08, 1.6), Vector2(0.2, 2.3), Vector2(0.0, 2.5), Vector2(-0.2, 2.3)]), "beast", "f", 1.8, "tail", false])
+		"bull":
+			A = {"run": 0.4, "gait": 7.0, "weave": 0.35, "hop": 0.1, "pitch": 0.04, "style": "trot"}
+			_quadruped(bones, parts, {"w": 1.0, "chest": [0.9, 1.95], "len": 2.0, "fx": 0.55, "hx": 0.75, "hip": 1.0, "knee": 0.52, "lw": 0.15, "lean": "heavy"})
+			head = parts.size()
+			bones["head"] = ["root", Vector3(0, 1.9, 0.1), Vector3.RIGHT, "head", 0.0, 0.06]
+			parts.append([PackedVector2Array([Vector2(-0.72, 1.9), Vector2(-0.4, 1.55), Vector2(0.4, 1.55), Vector2(0.72, 1.9), Vector2(0.66, 2.6), Vector2(-0.66, 2.6)]), "beast_hard", "f", 0.0, "head", true])
+			parts.append([PackedVector2Array([Vector2(-0.38, 1.5), Vector2(0.38, 1.5), Vector2(0.32, 1.85), Vector2(-0.32, 1.85)]), "beast", "f", -0.25, "head", false, true])
+			parts.append([Glass.ngon(10, 0.16, Vector2(0, 1.75)), "eye", "f", -0.28, "head", false, true])
+			for sd in [-1.0, 1.0]:
+				parts.append([Glass.ngon(6, 0.08, Vector2(sd * 0.36, 2.3)), "eye", "f", -0.02, "head", false, true])
+				parts.append([PackedVector2Array([Vector2(sd * 0.6, 2.38), Vector2(sd * 1.15, 2.55), Vector2(sd * 1.1, 2.75), Vector2(sd * 0.66, 2.62)]), "beast", "f", 0.02, "head", false])
+				parts.append([_tri(Vector2(sd * 1.1, 2.55), Vector2(sd * 1.45, 3.15), Vector2(sd * 1.17, 2.78)), "beast", "f", 0.02, "head", false])
+				parts.append([_tri(Vector2(sd * 0.7, 2.15), Vector2(sd * 1.05, 2.05), Vector2(sd * 0.7, 2.4)), "beast", "f", 0.06, "head", false])
+			# the hump over the shoulders
+			parts.append([PackedVector2Array([Vector2(-0.8, 1.9), Vector2(0.8, 1.9), Vector2(0.5, 2.25), Vector2(-0.5, 2.25)]), "beast_hard", "f", 0.4, "root", false])
+			bones["tail"] = ["root", Vector3(0, 1.85, 2.35), Vector3.FORWARD, "tail", 0.0, 0.5]
+			parts.append([PackedVector2Array([Vector2(-0.04, 1.0), Vector2(0.04, 1.0), Vector2(0.05, 1.85), Vector2(-0.05, 1.85)]), "beast", "f", 2.4, "tail", false])
+		"deer":
+			A = {"run": 0.65, "gait": 6.5, "weave": 1.1, "hop": 0.45, "pitch": 0.1, "style": "bound"}
+			_quadruped(bones, parts, {"w": 0.45, "chest": [1.25, 1.82], "len": 1.5, "fx": 0.26, "hx": 0.34, "hip": 1.35, "knee": 0.72, "lw": 0.065, "lean": "slim"})
+			head = parts.size()
+			bones["neck"] = ["root", Vector3(0, 1.8, 0.25), Vector3.RIGHT, "neck", 0.0, 0.09]
+			bones["head"] = ["neck", Vector3(0, 2.05, 0.15), Vector3.RIGHT, "head", 0.0, 0.07]
+			parts.append([PackedVector2Array([Vector2(-0.14, 1.75), Vector2(0.14, 1.75), Vector2(0.12, 2.02), Vector2(-0.12, 2.02)]), "beast", "f", 0.15, "neck", false])
+			parts.append([PackedVector2Array([Vector2(-0.36, 2.05), Vector2(-0.12, 1.84), Vector2(0.12, 1.84), Vector2(0.36, 2.05), Vector2(0.3, 2.48), Vector2(-0.3, 2.48)]), "beast", "f", 0.0, "head", true])
+			parts.append([PackedVector2Array([Vector2(-0.12, 1.8), Vector2(0.12, 1.8), Vector2(0.1, 2.0), Vector2(-0.1, 2.0)]), "beast", "f", -0.22, "head", false, true])
+			for sd in [-1.0, 1.0]:
+				parts.append([Glass.ngon(6, 0.06, Vector2(sd * 0.17, 2.26)), "eye", "f", -0.02, "head", false, true])
+				parts.append([_tri(Vector2(sd * 0.3, 2.35), Vector2(sd * 0.75, 2.5), Vector2(sd * 0.35, 2.48)), "beast", "f", 0.06, "head", false])
+				# antlers: a main beam and its tines, all small glass
+				var base := Vector2(sd * 0.16, 2.45)
+				var tip := Vector2(sd * 0.85, 3.45)
+				parts.append([_bar(base, tip, 0.055), "beast", "f", 0.04, "head", false])
+				parts.append([_bar(base.lerp(tip, 0.35), base.lerp(tip, 0.35) + Vector2(sd * -0.05, 0.5), 0.04), "beast", "f", 0.04, "head", false])
+				parts.append([_bar(base.lerp(tip, 0.65), base.lerp(tip, 0.65) + Vector2(sd * 0.05, 0.45), 0.04), "beast", "f", 0.04, "head", false])
+				parts.append([_bar(base.lerp(tip, 0.5), base.lerp(tip, 0.5) + Vector2(sd * 0.42, 0.1), 0.035), "beast", "f", 0.04, "head", false])
+			bones["tail"] = ["root", Vector3(0, 1.75, 1.6), Vector3.FORWARD, "tail", 0.0, 0.3]
+			parts.append([Glass.ngon(7, 0.13, Vector2(0, 1.85)), "eye", "f", 1.65, "tail", false])
+		"bird":
+			A = {"run": 0.75, "gait": 7.0, "weave": 0.9, "hop": 0.0, "pitch": 0.0, "style": "fly"}
+			bones["root"] = ["", Vector3(0, EYE, 0.3), Vector3.RIGHT, "root", 0.0, 0.0]
+			head = parts.size()
+			parts.append([Glass.ngon(9, 0.36, Vector2(0, EYE)), "beast", "f", 0.0, "root", true])
+			parts.append([_tri(Vector2(-0.1, EYE + 0.02), Vector2(0.1, EYE + 0.02), Vector2(0.0, EYE - 0.22)), "eye", "f", -0.25, "root", false, true])
+			parts.append([Glass.ngon(8, 0.24, Vector2(0, EYE + 0.05)), "beast", "f", -0.18, "root", false, true])
+			for sd in [-1.0, 1.0]:
+				parts.append([Glass.ngon(6, 0.05, Vector2(sd * 0.11, EYE + 0.1)), "eye", "f", -0.22, "root", false, true])
+				var inner := "wi%d" % sd
+				var outer := "wo%d" % sd
+				bones[inner] = ["root", Vector3(sd * 0.3, EYE, 0.1), Vector3.FORWARD, "wing_in", 0.0, 0.55 * sd]
+				bones[outer] = [inner, Vector3(sd * 1.25, EYE + 0.1, 0.1), Vector3.FORWARD, "wing_out", 0.0, 0.45 * sd]
+				parts.append([PackedVector2Array([Vector2(sd * 0.28, EYE - 0.14), Vector2(sd * 1.28, EYE - 0.02), Vector2(sd * 1.28, EYE + 0.24), Vector2(sd * 0.28, EYE + 0.2)]) if sd > 0 else PackedVector2Array([Vector2(sd * 0.28, EYE - 0.14), Vector2(sd * 0.28, EYE + 0.2), Vector2(sd * 1.28, EYE + 0.24), Vector2(sd * 1.28, EYE - 0.02)]), "beast", "f", 0.1, inner, false])
+				parts.append([PackedVector2Array([Vector2(sd * 1.22, EYE - 0.02), Vector2(sd * 2.3, EYE + 0.2), Vector2(sd * 2.25, EYE + 0.34), Vector2(sd * 1.22, EYE + 0.24)]) if sd > 0 else PackedVector2Array([Vector2(sd * 1.22, EYE - 0.02), Vector2(sd * 1.22, EYE + 0.24), Vector2(sd * 2.25, EYE + 0.34), Vector2(sd * 2.3, EYE + 0.2)]), "beast", "f", 0.1, outer, false])
+			# the tail fanned out behind, seen from above
+			parts.append([PackedVector2Array([Vector2(-0.12, 0.0), Vector2(0.12, 0.0), Vector2(0.4, 0.75), Vector2(-0.4, 0.75)]), "beast", "top", Vector3(0, EYE - 0.05, 0.3), "root", false])
+		"fish":
+			A = {"run": 0.5, "gait": 8.0, "weave": 0.0, "hop": 0.0, "pitch": 0.0, "style": "swim"}
+			bones["root"] = ["", Vector3(0, EYE, 0), Vector3.FORWARD, "root", 0.0, 0.0]
+			bones["mid"] = ["root", Vector3(0.3, EYE, 0), Vector3.FORWARD, "swim", 0.0, 0.12]
+			bones["stock"] = ["mid", Vector3(-0.4, EYE, 0), Vector3.FORWARD, "swim", 0.15, 0.2]
+			bones["fin"] = ["stock", Vector3(-0.95, EYE, 0), Vector3.FORWARD, "swim", 0.3, 0.3]
+			var front := PackedVector2Array([Vector2(0.3, EYE - 0.43)])
+			for k in 9:
+				var a := -PI * 0.5 + PI * k / 8.0
+				var px := cos(a) * 1.0
+				if px >= 0.3:
+					front.append(Vector2(px, EYE + sin(a) * 0.45))
+			front.append(Vector2(0.3, EYE + 0.43))
+			head = parts.size()
+			parts.append([Glass.ccw(front), "beast", "f", 0.0, "root", true])
+			parts.append([PackedVector2Array([Vector2(-0.4, EYE - 0.42), Vector2(0.3, EYE - 0.43), Vector2(0.3, EYE + 0.43), Vector2(-0.4, EYE + 0.42)]), "beast", "f", 0.01, "mid", false])
+			parts.append([PackedVector2Array([Vector2(-0.95, EYE - 0.12), Vector2(-0.4, EYE - 0.42), Vector2(-0.4, EYE + 0.42), Vector2(-0.95, EYE + 0.12)]), "beast", "f", 0.02, "stock", false])
+			parts.append([PackedVector2Array([Vector2(-0.9, EYE - 0.08), Vector2(-1.6, EYE - 0.6), Vector2(-1.6, EYE + 0.6), Vector2(-0.9, EYE + 0.08)]), "beast", "f", 0.03, "fin", false])
+			parts.append([_tri(Vector2(-0.3, EYE + 0.4), Vector2(0.35, EYE + 0.42), Vector2(-0.25, EYE + 0.85)), "beast", "f", 0.02, "mid", false])
+			parts.append([_tri(Vector2(0.1, EYE - 0.2), Vector2(0.45, EYE - 0.25), Vector2(-0.05, EYE - 0.55)), "beast", "f", -0.05, "root", false])
+			parts.append([Glass.ngon(7, 0.08, Vector2(0.68, EYE + 0.12)), "eye", "f", -0.04, "root", false, true])
+	# build the glass
+	var built := []
+	for e in parts:
+		var plane: String = e[2]
+		var p: GPane
+		if plane == "f":
+			p = G.pane(g, e[0], d + float(e[3]), e[1], -1, e[5])
+		else:
+			# a plane seen from above (the back) or from the side (the flanks): turned about its corner
+			p = G.pane(g, e[0], d, e[1], -1, false)
+			var corner: Vector3 = e[3]
+			var bs := Basis(Vector3.RIGHT, -PI * 0.5) if plane == "top" else Basis(Vector3.UP, PI * 0.5)
+			var c := Glass.centroid(e[0])
+			p.node.transform = Transform3D(bs, Vector3(corner.x, corner.y, -(d + corner.z)) + bs * Vector3(c.x, c.y, 0))
+			p.base = p.node.transform
+		p.node.mesh = Glass.mosaic_mesh(p.poly, e[1], 0.16 if e[1] != "eye" else 0.06)
+		built.append(p)
+	# the head and the face (snout, nose, eyes, beak): a hit on any of them breaks the whole animal, once
+	var down := [false]
+	for i in built.size():
+		if i != head and not (parts[i].size() > 6 and parts[i][6]):
+			continue
+		var hp: GPane = built[i]
+		hp.on_break = func():
+			if down[0]:
+				return
+			down[0] = true
+			G.chain_break(built.filter(func(q): return q != hp), "%s DOWN  +3" % ANIMAL_NAMES[kind], 3)
+	# moving it all: the skeleton is posed once a frame, and each piece of glass follows its bone
+	var lane0 := randf_range(-1.6, 1.6)
+	var ph := randf() * TAU
+	var warned := [false]
+	var pose := {"t": -1.0, "ahead": -1.0, "xf": {}}
+	for i in built.size():
+		var p: GPane = built[i]
+		var bone: String = parts[i][4]
+		var is_head := i == head
+		p.move = func(pp: GPane, t: float, ahead: float):
+			if pose.t != t or pose.ahead != ahead:
+				pose.t = t
+				pose.ahead = ahead
+				pose.xf = _pose(G, kind, A, bones, d, t, ahead, lane0, ph)
+			pp.node.transform = pose.xf[bone] * pp.base
+			# it runs at you: what breaks off it flies on at you
+			pp.vel = Vector3(0, 0, A.run * G.speed)
+			if is_head and not warned[0] and ahead < 70.0 and ahead > 20.0:
+				warned[0] = true
+				G.animal_warn(ANIMAL_NAMES[kind])
+	G.mount(G.gates.find(g), kind)
+
+
+## a four-legged body: the chest you see head on, the back seen from above, the flanks from the side,
+## and four legs of two parts each (a thigh on the hip, a shin on the knee, a paw)
+static func _quadruped(bones: Dictionary, parts: Array, Q: Dictionary) -> void:
+	var w: float = Q.w
+	var y0: float = Q.chest[0]
+	var y1: float = Q.chest[1]
+	var ln: float = Q.len
+	parts.append([PackedVector2Array([Vector2(-w, y0 + 0.1), Vector2(-w * 0.6, y0), Vector2(w * 0.6, y0), Vector2(w, y0 + 0.1), Vector2(w, y1 - 0.1), Vector2(w * 0.7, y1), Vector2(-w * 0.7, y1), Vector2(-w, y1 - 0.1)]), "beast_hard", "f", 0.35, "root", true])
+	# the back, from the shoulders to the haunches
+	parts.append([PackedVector2Array([Vector2(-w * 0.8, 0.0), Vector2(w * 0.8, 0.0), Vector2(w * 0.9, ln * 0.7), Vector2(w * 0.6, ln), Vector2(-w * 0.6, ln), Vector2(-w * 0.9, ln * 0.7)]), "beast", "top", Vector3(0, y1 - 0.02, 0.4), "root", false])
+	for sd in [-1.0, 1.0]:
+		# a flank: deep at the chest, tucked up at the belly, round at the haunch
+		var tuck := 0.18 if Q.lean == "slim" else 0.05
+		parts.append([PackedVector2Array([Vector2(0.0, y0), Vector2(ln, y0 + tuck), Vector2(ln, y1 - 0.05), Vector2(ln * 0.5, y1), Vector2(0.0, y1 - 0.02)]), "beast", "side", Vector3(sd * w * 0.92, 0.0, 0.4), "root", false])
+	var hip: float = Q.hip
+	var knee: float = Q.knee
+	var lw: float = Q.lw
+	# where each leg sits and its place in the gait
+	var legs := [["fl", -Q.fx, 0.45], ["fr", Q.fx, 0.45], ["hl", -Q.hx, 0.4 + ln], ["hr", Q.hx, 0.4 + ln]]
+	for L in legs:
+		var nm: String = L[0]
+		var x: float = L[1]
+		var z: float = L[2]
+		bones[nm + "u"] = ["root", Vector3(x, hip, z), Vector3.RIGHT, "leg_up", 0.0, 0.5]
+		bones[nm + "l"] = [nm + "u", Vector3(x, knee, z), Vector3.RIGHT, "leg_lo", 0.0, 0.8 if nm.begins_with("f") else -0.6]
+		parts.append([Glass.rect(x - lw, x + lw, knee - 0.04, hip + 0.08), "beast", "f", z, nm + "u", false])
+		parts.append([Glass.rect(x - lw * 0.75, x + lw * 0.75, 0.13, knee + 0.02), "beast", "f", z, nm + "l", false])
+		parts.append([Glass.rect(x - lw * 1.15, x + lw * 1.15, 0.05, 0.15), "beast_hard", "f", z - 0.04, nm + "l", false])
+
+
+## when each leg of a gait comes down (0..1 of a stride)
+const GAITS := {
+	"gallop": {"fl": 0.0, "fr": 0.1, "hl": 0.5, "hr": 0.6},
+	"trot": {"fl": 0.0, "hr": 0.0, "fr": 0.5, "hl": 0.5},
+	"bound": {"fl": 0.0, "fr": 0.04, "hl": 0.5, "hr": 0.54},
+}
+
+
+## where every bone of the animal is now: the whole body (running at you, bobbing, pitching, leaning into
+## its turns), then each bone turned about its joint on top of its parent
+static func _pose(_G, _kind: String, A: Dictionary, bones: Dictionary, d: float, t: float, ahead: float, lane0: float, ph: float) -> Dictionary:
+	var phi: float = t * A.gait + ph
+	var home := clampf(ahead / 30.0, 0.0, 1.0)
+	var lx := func(tt: float) -> float: return lane0 * home + sin(tt * 1.3 + ph) * A.weave * home + sin(tt * 2.0 + ph) * 0.12
+	var x: float = lx.call(t)
+	var vx: float = (lx.call(t + 0.05) - x) / 0.05
+	var y := 0.0
+	var pitch := 0.0
+	var roll := -vx * 0.09
+	var z: float = -ahead * A.run
+	var mirror := 1.0
+	var spin := 0.0
+	match A.style:
+		"gallop", "trot":
+			y = A.hop * (0.5 + 0.5 * sin(phi * 2.0))
+			pitch = sin(phi) * A.pitch
+		"bound":
+			y = A.hop * maxf(0.0, sin(phi))
+			pitch = cos(phi) * A.pitch
+		"fly":
+			# it dives out of the sky as it comes, rising a little on each beat of its wings
+			var k := clampf((ahead - 12.0) / 40.0, 0.0, 1.0)
+			y = 5.0 * k * k + sin(phi) * 0.12
+			pitch = 0.25 * k
+			roll = -vx * 0.2
+		"swim":
+			# leaping from side to side across the way, nose up as it rises and down as it falls
+			var u := fposmod(t * 0.55 + ph, 2.0)
+			var dir := 1.0 if u < 1.0 else -1.0
+			var f := fposmod(u, 1.0)
+			x = lerpf(-2.6, 2.6, f) * dir * home + x * (1.0 - home)
+			y = sin(f * PI) * 1.3 - 0.5
+			if home < 0.3:
+				y = lerpf(0.0, y, home / 0.3)
+			mirror = dir
+			spin = cos(f * PI) * 0.5 * dir
+			roll = 0.0
+	var rb: Array = bones["root"]
+	var rp: Vector3 = rb[1]
+	var piv := Vector3(rp.x, rp.y, -(d + rp.z))
+	var rot := Basis(Vector3.FORWARD, roll) * Basis(Vector3.RIGHT, pitch) * Basis(Vector3.FORWARD, spin)
+	if mirror < 0.0:
+		rot = rot * Basis.from_scale(Vector3(-1, 1, 1))
+	var root := Transform3D(Basis(), Vector3(x, y, z)) * Transform3D(Basis(), piv) * Transform3D(rot, Vector3.ZERO) * Transform3D(Basis(), -piv)
+	var out := {"root": root}
+	var gait: Dictionary = GAITS.get(A.style, {})
+	for name in bones:
+		_bone(name, bones, out, gait, phi, d)
+	return out
+
+
+static func _bone(name: String, bones: Dictionary, out: Dictionary, gait: Dictionary, phi: float, d: float) -> Transform3D:
+	if out.has(name):
+		return out[name]
+	var b: Array = bones[name]
+	var parent: Transform3D = _bone(b[0], bones, out, gait, phi, d)
+	var key: String = b[3]
+	var amt: float = b[5]
+	var off: float = gait.get(name.substr(0, 2), 0.0) * TAU
+	var a := 0.0
+	match key:
+		"leg_up":
+			a = sin(phi + off) * amt
+		"leg_lo":
+			# the knee folds as the leg swings forward, and is straight while it bears the weight
+			a = maxf(0.0, sin(phi + off + PI * 0.5)) * amt
+		"neck":
+			a = sin(phi * 2.0) * amt
+		"head":
+			a = -sin(phi * 2.0 + 0.4) * amt
+		"ear":
+			a = sin(phi * 2.0 + b[4] * TAU) * amt
+		"tail":
+			a = sin(phi * 0.5) * amt
+		"wing_in":
+			a = sin(phi) * amt
+		"wing_out":
+			a = sin(phi - 0.7) * amt
+		"swim":
+			a = sin(phi - b[4] * TAU) * amt
+	var pv: Vector3 = b[1]
+	var p := Vector3(pv.x, pv.y, -(d + pv.z))
+	var xf := parent * Transform3D(Basis(), p) * Transform3D(Basis(b[2], a), Vector3.ZERO) * Transform3D(Basis(), -p)
+	out[name] = xf
+	return xf
+
+
+static func _tri(a: Vector2, b: Vector2, c: Vector2) -> PackedVector2Array:
+	return Glass.ccw(PackedVector2Array([a, b, c]))
+
+
+## a straight bar of glass from a to b
+static func _bar(a: Vector2, b: Vector2, w: float) -> PackedVector2Array:
+	var n := (b - a).normalized().orthogonal() * w
+	return Glass.ccw(PackedVector2Array([a - n, b - n, b + n, a + n]))

@@ -87,6 +87,35 @@ func _ready() -> void:
 	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	flash.color = Color(1, 1, 1, 0)
 	root.add_child(flash)
+	get_viewport().size_changed.connect(apply_safe_area)
+	apply_safe_area.call_deferred()
+
+
+## the camera hole, the notch and the bar at the bottom of a phone: nothing of the game's own (the ball count,
+## the pause button) may sit under them. The screens that fill the phone (menus) keep their own margins.
+var safe_test_top := -1.0
+
+
+func apply_safe_area() -> void:
+	if hud == null:
+		return
+	var top := 0.0
+	var bottom := 0.0
+	var vis := get_viewport().get_visible_rect().size
+	if safe_test_top >= 0.0:
+		top = safe_test_top
+	elif OS.has_feature("mobile"):
+		var win := DisplayServer.window_get_size()
+		var safe := DisplayServer.get_display_safe_area()
+		if win.y > 0 and safe.size.y > 0:
+			var k := vis.y / float(win.y)
+			top = maxf(0.0, float(safe.position.y)) * k
+			bottom = maxf(0.0, float(win.y - safe.end.y)) * k
+		# some phones tell nothing of their camera hole: on a tall screen keep the top clear all the same
+		if top < 1.0 and vis.y / maxf(1.0, vis.x) > 1.9:
+			top = 34.0
+	hud.offset_top = top
+	hud.offset_bottom = -bottom
 
 
 # ---------- look ----------
