@@ -769,156 +769,295 @@ const ANIMAL_NAMES := {"wolf": "WOLF", "bull": "BULL", "deer": "STAG", "bird": "
 const ANIMAL_SKY := ["bird", "fish"]
 
 
-## a glass animal running at you: built at d (where it meets you), it starts far beyond and comes at you,
-## and in the last thirty metres it turns into your lane. Its head (the bright glass) breaks the whole of it.
+## a glass animal running at you, made of many small pieces of glass on a skeleton that moves the way an
+## animal does (legs in the order of its gait, knees that bend, a body that rises, pitches and leans into
+## its turns). Built at d, where it meets you: it starts far beyond, comes at you, and in the last thirty
+## metres turns into your lane. Its head breaks the whole of it; a leg or an ear can be shot off on its own.
 static func animal(G, kind: String, d: float, r: int) -> void:
 	var g: GGate = G.new_gate(kind, d)
-	var run := 0.55
-	var parts := []   # [poly, kind, z, role, blocks]
-	var head := 0     # which part is the head
-	var gait := 9.0
-	var weave := 0.7
-	var hop := 0.16
+	# bones: name -> [parent, pivot (x, y, z behind d), axis, what moves it, phase (0..1), amount]
+	var bones := {"root": ["", Vector3(0, 1.3, 0.8), Vector3.RIGHT, "root", 0.0, 0.0]}
+	# parts: [polygon, kind of glass, plane ("f" facing you, "top", "side"), where (z behind d for "f";
+	#         the corner of the plane for the others), bone, in the way?]
+	var parts := []
+	var head := 0
+	var A := {"run": 0.55, "gait": 9.0, "weave": 0.7, "hop": 0.16, "pitch": 0.05, "style": "gallop"}
 	match kind:
 		"wolf":
-			parts = [
-				[Glass.rect(-0.75, 0.75, 0.95, 1.7), "beast_hard", 0.5, "body"],
-				[PackedVector2Array([Vector2(-0.55, 2.0), Vector2(-0.22, 1.72), Vector2(0.22, 1.72), Vector2(0.55, 2.0), Vector2(0.45, 2.55), Vector2(-0.45, 2.55)]), "beast", 0.0, "head"],
-				[PackedVector2Array([Vector2(-0.48, 2.5), Vector2(-0.12, 2.55), Vector2(-0.4, 3.1)]), "beast", 0.02, "part"],
-				[PackedVector2Array([Vector2(0.12, 2.55), Vector2(0.48, 2.5), Vector2(0.4, 3.1)]), "beast", 0.02, "part"],
-				[Glass.rect(-0.42, -0.22, 0.05, 1.05), "beast", 0.3, "leg_a"],
-				[Glass.rect(0.22, 0.42, 0.05, 1.05), "beast", 0.3, "leg_b"],
-				[Glass.rect(-0.7, -0.5, 0.05, 1.0), "beast", 1.0, "leg_b"],
-				[Glass.rect(0.5, 0.7, 0.05, 1.0), "beast", 1.0, "leg_a"],
-				[PackedVector2Array([Vector2(0.45, 1.45), Vector2(0.7, 1.55), Vector2(1.05, 2.35)]), "beast", 1.2, "tail"],
-			]
-			head = 1
-			run = 0.6
-			gait = 10.0
+			A = {"run": 0.6, "gait": 10.0, "weave": 0.7, "hop": 0.14, "pitch": 0.06, "style": "gallop"}
+			_quadruped(bones, parts, {"w": 0.55, "chest": [1.0, 1.62], "len": 1.6, "fx": 0.3, "hx": 0.4, "hip": 1.15, "knee": 0.6, "lw": 0.09, "lean": "slim"})
+			head = parts.size()
+			bones["neck"] = ["root", Vector3(0, 1.7, 0.2), Vector3.RIGHT, "neck", 0.0, 0.07]
+			bones["head"] = ["neck", Vector3(0, 2.0, 0.1), Vector3.RIGHT, "head", 0.0, 0.08]
+			parts.append([PackedVector2Array([Vector2(-0.5, 2.0), Vector2(-0.2, 1.78), Vector2(0.2, 1.78), Vector2(0.5, 2.0), Vector2(0.42, 2.5), Vector2(-0.42, 2.5)]), "beast", "f", 0.05, "head", true])
+			parts.append([PackedVector2Array([Vector2(-0.2, 1.72), Vector2(0.2, 1.72), Vector2(0.15, 2.06), Vector2(-0.15, 2.06)]), "beast", "f", -0.3, "head", false, true])
+			parts.append([Glass.ngon(6, 0.075, Vector2(0, 1.98)), "beast_hard", "f", -0.34, "head", false, true])
+			for sd in [-1.0, 1.0]:
+				parts.append([Glass.ngon(6, 0.075, Vector2(sd * 0.2, 2.24)), "eye", "f", 0.0, "head", false, true])
+				bones["ear%d" % sd] = ["head", Vector3(sd * 0.28, 2.45, 0.08), Vector3.FORWARD, "ear", 0.2 if sd > 0 else 0.0, 0.12]
+				parts.append([_tri(Vector2(sd * 0.45, 2.42), Vector2(sd * 0.12, 2.5), Vector2(sd * 0.36, 3.05)), "beast", "f", 0.08, "ear%d" % sd, false])
+			parts.append([PackedVector2Array([Vector2(-0.62, 1.45), Vector2(0.62, 1.45), Vector2(0.58, 1.85), Vector2(0.3, 2.02), Vector2(-0.3, 2.02), Vector2(-0.58, 1.85)]), "beast_hard", "f", 0.25, "neck", false])
+			bones["tail"] = ["root", Vector3(0, 1.62, 1.75), Vector3.FORWARD, "tail", 0.0, 0.45]
+			parts.append([PackedVector2Array([Vector2(-0.08, 1.6), Vector2(0.08, 1.6), Vector2(0.2, 2.3), Vector2(0.0, 2.5), Vector2(-0.2, 2.3)]), "beast", "f", 1.8, "tail", false])
 		"bull":
-			parts = [
-				[Glass.rect(-1.2, 1.2, 0.85, 1.95), "beast_hard", 0.6, "body"],
-				[PackedVector2Array([Vector2(-0.72, 1.9), Vector2(-0.4, 1.55), Vector2(0.4, 1.55), Vector2(0.72, 1.9), Vector2(0.66, 2.6), Vector2(-0.66, 2.6)]), "beast_hard", 0.0, "head"],
-				[PackedVector2Array([Vector2(0.6, 2.38), Vector2(1.55, 2.85), Vector2(1.6, 3.15), Vector2(0.66, 2.62)]), "beast", 0.02, "part"],
-				[PackedVector2Array([Vector2(-0.6, 2.38), Vector2(-0.66, 2.62), Vector2(-1.6, 3.15), Vector2(-1.55, 2.85)]), "beast", 0.02, "part"],
-				[Glass.rect(-0.7, -0.42, 0.05, 0.95), "beast", 0.3, "leg_a"],
-				[Glass.rect(0.42, 0.7, 0.05, 0.95), "beast", 0.3, "leg_b"],
-				[Glass.rect(-1.15, -0.87, 0.05, 0.9), "beast", 1.2, "leg_b"],
-				[Glass.rect(0.87, 1.15, 0.05, 0.9), "beast", 1.2, "leg_a"],
-			]
-			head = 1
-			run = 0.4
-			gait = 7.0
-			weave = 0.35
-			hop = 0.1
+			A = {"run": 0.4, "gait": 7.0, "weave": 0.35, "hop": 0.1, "pitch": 0.04, "style": "trot"}
+			_quadruped(bones, parts, {"w": 1.0, "chest": [0.9, 1.95], "len": 2.0, "fx": 0.55, "hx": 0.75, "hip": 1.0, "knee": 0.52, "lw": 0.15, "lean": "heavy"})
+			head = parts.size()
+			bones["head"] = ["root", Vector3(0, 1.9, 0.1), Vector3.RIGHT, "head", 0.0, 0.06]
+			parts.append([PackedVector2Array([Vector2(-0.72, 1.9), Vector2(-0.4, 1.55), Vector2(0.4, 1.55), Vector2(0.72, 1.9), Vector2(0.66, 2.6), Vector2(-0.66, 2.6)]), "beast_hard", "f", 0.0, "head", true])
+			parts.append([PackedVector2Array([Vector2(-0.38, 1.5), Vector2(0.38, 1.5), Vector2(0.32, 1.85), Vector2(-0.32, 1.85)]), "beast", "f", -0.25, "head", false, true])
+			parts.append([Glass.ngon(10, 0.16, Vector2(0, 1.75)), "eye", "f", -0.28, "head", false, true])
+			for sd in [-1.0, 1.0]:
+				parts.append([Glass.ngon(6, 0.08, Vector2(sd * 0.36, 2.3)), "eye", "f", -0.02, "head", false, true])
+				parts.append([PackedVector2Array([Vector2(sd * 0.6, 2.38), Vector2(sd * 1.15, 2.55), Vector2(sd * 1.1, 2.75), Vector2(sd * 0.66, 2.62)]), "beast", "f", 0.02, "head", false])
+				parts.append([_tri(Vector2(sd * 1.1, 2.55), Vector2(sd * 1.45, 3.15), Vector2(sd * 1.17, 2.78)), "beast", "f", 0.02, "head", false])
+				parts.append([_tri(Vector2(sd * 0.7, 2.15), Vector2(sd * 1.05, 2.05), Vector2(sd * 0.7, 2.4)), "beast", "f", 0.06, "head", false])
+			# the hump over the shoulders
+			parts.append([PackedVector2Array([Vector2(-0.8, 1.9), Vector2(0.8, 1.9), Vector2(0.5, 2.25), Vector2(-0.5, 2.25)]), "beast_hard", "f", 0.4, "root", false])
+			bones["tail"] = ["root", Vector3(0, 1.85, 2.35), Vector3.FORWARD, "tail", 0.0, 0.5]
+			parts.append([PackedVector2Array([Vector2(-0.04, 1.0), Vector2(0.04, 1.0), Vector2(0.05, 1.85), Vector2(-0.05, 1.85)]), "beast", "f", 2.4, "tail", false])
 		"deer":
-			parts = [
-				[Glass.rect(-0.55, 0.55, 1.25, 1.85), "beast_hard", 0.5, "body"],
-				[PackedVector2Array([Vector2(-0.38, 2.05), Vector2(-0.12, 1.82), Vector2(0.12, 1.82), Vector2(0.38, 2.05), Vector2(0.32, 2.5), Vector2(-0.32, 2.5)]), "beast", 0.0, "head"],
-				[Glass.moved(Glass.turned(Glass.rect(-0.05, 0.05, 0.0, 1.0), -0.5), Vector2(0.22, 2.45)), "beast", 0.03, "part"],
-				[Glass.moved(Glass.turned(Glass.rect(-0.05, 0.05, 0.0, 1.0), 0.5), Vector2(-0.22, 2.45)), "beast", 0.03, "part"],
-				[Glass.moved(Glass.turned(Glass.rect(-0.04, 0.04, 0.0, 0.55), -1.2), Vector2(0.45, 2.75)), "beast", 0.04, "part"],
-				[Glass.moved(Glass.turned(Glass.rect(-0.04, 0.04, 0.0, 0.55), 1.2), Vector2(-0.45, 2.75)), "beast", 0.04, "part"],
-				[Glass.rect(-0.38, -0.25, 0.05, 1.3), "beast", 0.3, "leg_a"],
-				[Glass.rect(0.25, 0.38, 0.05, 1.3), "beast", 0.3, "leg_b"],
-				[Glass.rect(-0.52, -0.39, 0.05, 1.3), "beast", 0.9, "leg_b"],
-				[Glass.rect(0.39, 0.52, 0.05, 1.3), "beast", 0.9, "leg_a"],
-			]
-			head = 1
-			run = 0.65
-			gait = 6.5
-			weave = 1.1
-			hop = 0.45
+			A = {"run": 0.65, "gait": 6.5, "weave": 1.1, "hop": 0.45, "pitch": 0.1, "style": "bound"}
+			_quadruped(bones, parts, {"w": 0.45, "chest": [1.25, 1.82], "len": 1.5, "fx": 0.26, "hx": 0.34, "hip": 1.35, "knee": 0.72, "lw": 0.065, "lean": "slim"})
+			head = parts.size()
+			bones["neck"] = ["root", Vector3(0, 1.8, 0.25), Vector3.RIGHT, "neck", 0.0, 0.09]
+			bones["head"] = ["neck", Vector3(0, 2.05, 0.15), Vector3.RIGHT, "head", 0.0, 0.07]
+			parts.append([PackedVector2Array([Vector2(-0.14, 1.75), Vector2(0.14, 1.75), Vector2(0.12, 2.02), Vector2(-0.12, 2.02)]), "beast", "f", 0.15, "neck", false])
+			parts.append([PackedVector2Array([Vector2(-0.36, 2.05), Vector2(-0.12, 1.84), Vector2(0.12, 1.84), Vector2(0.36, 2.05), Vector2(0.3, 2.48), Vector2(-0.3, 2.48)]), "beast", "f", 0.0, "head", true])
+			parts.append([PackedVector2Array([Vector2(-0.12, 1.8), Vector2(0.12, 1.8), Vector2(0.1, 2.0), Vector2(-0.1, 2.0)]), "beast", "f", -0.22, "head", false, true])
+			for sd in [-1.0, 1.0]:
+				parts.append([Glass.ngon(6, 0.06, Vector2(sd * 0.17, 2.26)), "eye", "f", -0.02, "head", false, true])
+				parts.append([_tri(Vector2(sd * 0.3, 2.35), Vector2(sd * 0.75, 2.5), Vector2(sd * 0.35, 2.48)), "beast", "f", 0.06, "head", false])
+				# antlers: a main beam and its tines, all small glass
+				var base := Vector2(sd * 0.16, 2.45)
+				var tip := Vector2(sd * 0.85, 3.45)
+				parts.append([_bar(base, tip, 0.055), "beast", "f", 0.04, "head", false])
+				parts.append([_bar(base.lerp(tip, 0.35), base.lerp(tip, 0.35) + Vector2(sd * -0.05, 0.5), 0.04), "beast", "f", 0.04, "head", false])
+				parts.append([_bar(base.lerp(tip, 0.65), base.lerp(tip, 0.65) + Vector2(sd * 0.05, 0.45), 0.04), "beast", "f", 0.04, "head", false])
+				parts.append([_bar(base.lerp(tip, 0.5), base.lerp(tip, 0.5) + Vector2(sd * 0.42, 0.1), 0.035), "beast", "f", 0.04, "head", false])
+			bones["tail"] = ["root", Vector3(0, 1.75, 1.6), Vector3.FORWARD, "tail", 0.0, 0.3]
+			parts.append([Glass.ngon(7, 0.13, Vector2(0, 1.85)), "eye", "f", 1.65, "tail", false])
 		"bird":
-			parts = [
-				[Glass.ngon(8, 0.38, Vector2(0, EYE)), "beast", 0.0, "head"],
-				[PackedVector2Array([Vector2(0.3, EYE - 0.12), Vector2(2.1, EYE + 0.1), Vector2(2.2, EYE + 0.35), Vector2(0.3, EYE + 0.18)]), "beast", 0.08, "wing_r"],
-				[PackedVector2Array([Vector2(-0.3, EYE - 0.12), Vector2(-0.3, EYE + 0.18), Vector2(-2.2, EYE + 0.35), Vector2(-2.1, EYE + 0.1)]), "beast", 0.08, "wing_l"],
-				[PackedVector2Array([Vector2(-0.22, EYE - 0.3), Vector2(0.22, EYE - 0.3), Vector2(0.0, EYE - 0.95)]), "beast", 0.2, "part"],
-			]
-			head = 0
-			run = 0.75
-			weave = 0.9
-			hop = 0.0
+			A = {"run": 0.75, "gait": 7.0, "weave": 0.9, "hop": 0.0, "pitch": 0.0, "style": "fly"}
+			bones["root"] = ["", Vector3(0, EYE, 0.3), Vector3.RIGHT, "root", 0.0, 0.0]
+			head = parts.size()
+			parts.append([Glass.ngon(9, 0.36, Vector2(0, EYE)), "beast", "f", 0.0, "root", true])
+			parts.append([_tri(Vector2(-0.1, EYE + 0.02), Vector2(0.1, EYE + 0.02), Vector2(0.0, EYE - 0.22)), "eye", "f", -0.25, "root", false, true])
+			parts.append([Glass.ngon(8, 0.24, Vector2(0, EYE + 0.05)), "beast", "f", -0.18, "root", false, true])
+			for sd in [-1.0, 1.0]:
+				parts.append([Glass.ngon(6, 0.05, Vector2(sd * 0.11, EYE + 0.1)), "eye", "f", -0.22, "root", false, true])
+				var inner := "wi%d" % sd
+				var outer := "wo%d" % sd
+				bones[inner] = ["root", Vector3(sd * 0.3, EYE, 0.1), Vector3.FORWARD, "wing_in", 0.0, 0.55 * sd]
+				bones[outer] = [inner, Vector3(sd * 1.25, EYE + 0.1, 0.1), Vector3.FORWARD, "wing_out", 0.0, 0.45 * sd]
+				parts.append([PackedVector2Array([Vector2(sd * 0.28, EYE - 0.14), Vector2(sd * 1.28, EYE - 0.02), Vector2(sd * 1.28, EYE + 0.24), Vector2(sd * 0.28, EYE + 0.2)]) if sd > 0 else PackedVector2Array([Vector2(sd * 0.28, EYE - 0.14), Vector2(sd * 0.28, EYE + 0.2), Vector2(sd * 1.28, EYE + 0.24), Vector2(sd * 1.28, EYE - 0.02)]), "beast", "f", 0.1, inner, false])
+				parts.append([PackedVector2Array([Vector2(sd * 1.22, EYE - 0.02), Vector2(sd * 2.3, EYE + 0.2), Vector2(sd * 2.25, EYE + 0.34), Vector2(sd * 1.22, EYE + 0.24)]) if sd > 0 else PackedVector2Array([Vector2(sd * 1.22, EYE - 0.02), Vector2(sd * 1.22, EYE + 0.24), Vector2(sd * 2.25, EYE + 0.34), Vector2(sd * 2.3, EYE + 0.2)]), "beast", "f", 0.1, outer, false])
+			# the tail fanned out behind, seen from above
+			parts.append([PackedVector2Array([Vector2(-0.12, 0.0), Vector2(0.12, 0.0), Vector2(0.4, 0.75), Vector2(-0.4, 0.75)]), "beast", "top", Vector3(0, EYE - 0.05, 0.3), "root", false])
 		"fish":
-			var body := PackedVector2Array()
-			for i in 14:
-				var a := TAU * i / 14.0
-				body.append(Vector2(cos(a) * 1.0, EYE + sin(a) * 0.45))
-			parts = [
-				[body, "beast", 0.0, "head"],
-				[PackedVector2Array([Vector2(-0.9, EYE), Vector2(-1.6, EYE + 0.5), Vector2(-1.6, EYE - 0.5)]), "beast", 0.02, "part"],
-				[PackedVector2Array([Vector2(-0.3, EYE + 0.38), Vector2(0.35, EYE + 0.4), Vector2(-0.2, EYE + 0.85)]), "beast", 0.02, "part"],
-			]
-			head = 0
-			run = 0.5
-			hop = 0.0
+			A = {"run": 0.5, "gait": 8.0, "weave": 0.0, "hop": 0.0, "pitch": 0.0, "style": "swim"}
+			bones["root"] = ["", Vector3(0, EYE, 0), Vector3.FORWARD, "root", 0.0, 0.0]
+			bones["mid"] = ["root", Vector3(0.3, EYE, 0), Vector3.FORWARD, "swim", 0.0, 0.12]
+			bones["stock"] = ["mid", Vector3(-0.4, EYE, 0), Vector3.FORWARD, "swim", 0.15, 0.2]
+			bones["fin"] = ["stock", Vector3(-0.95, EYE, 0), Vector3.FORWARD, "swim", 0.3, 0.3]
+			var front := PackedVector2Array([Vector2(0.3, EYE - 0.43)])
+			for k in 9:
+				var a := -PI * 0.5 + PI * k / 8.0
+				var px := cos(a) * 1.0
+				if px >= 0.3:
+					front.append(Vector2(px, EYE + sin(a) * 0.45))
+			front.append(Vector2(0.3, EYE + 0.43))
+			head = parts.size()
+			parts.append([Glass.ccw(front), "beast", "f", 0.0, "root", true])
+			parts.append([PackedVector2Array([Vector2(-0.4, EYE - 0.42), Vector2(0.3, EYE - 0.43), Vector2(0.3, EYE + 0.43), Vector2(-0.4, EYE + 0.42)]), "beast", "f", 0.01, "mid", false])
+			parts.append([PackedVector2Array([Vector2(-0.95, EYE - 0.12), Vector2(-0.4, EYE - 0.42), Vector2(-0.4, EYE + 0.42), Vector2(-0.95, EYE + 0.12)]), "beast", "f", 0.02, "stock", false])
+			parts.append([PackedVector2Array([Vector2(-0.9, EYE - 0.08), Vector2(-1.6, EYE - 0.6), Vector2(-1.6, EYE + 0.6), Vector2(-0.9, EYE + 0.08)]), "beast", "f", 0.03, "fin", false])
+			parts.append([_tri(Vector2(-0.3, EYE + 0.4), Vector2(0.35, EYE + 0.42), Vector2(-0.25, EYE + 0.85)), "beast", "f", 0.02, "mid", false])
+			parts.append([_tri(Vector2(0.1, EYE - 0.2), Vector2(0.45, EYE - 0.25), Vector2(-0.05, EYE - 0.55)), "beast", "f", -0.05, "root", false])
+			parts.append([Glass.ngon(7, 0.08, Vector2(0.68, EYE + 0.12)), "eye", "f", -0.04, "root", false, true])
+	# build the glass
+	var built := []
+	for e in parts:
+		var plane: String = e[2]
+		var p: GPane
+		if plane == "f":
+			p = G.pane(g, e[0], d + float(e[3]), e[1], -1, e[5])
+		else:
+			# a plane seen from above (the back) or from the side (the flanks): turned about its corner
+			p = G.pane(g, e[0], d, e[1], -1, false)
+			var corner: Vector3 = e[3]
+			var bs := Basis(Vector3.RIGHT, -PI * 0.5) if plane == "top" else Basis(Vector3.UP, PI * 0.5)
+			var c := Glass.centroid(e[0])
+			p.node.transform = Transform3D(bs, Vector3(corner.x, corner.y, -(d + corner.z)) + bs * Vector3(c.x, c.y, 0))
+			p.base = p.node.transform
+		p.node.mesh = Glass.mosaic_mesh(p.poly, e[1], 0.16 if e[1] != "eye" else 0.06)
+		built.append(p)
+	# the head and the face (snout, nose, eyes, beak): a hit on any of them breaks the whole animal, once
+	var down := [false]
+	for i in built.size():
+		if i != head and not (parts[i].size() > 6 and parts[i][6]):
+			continue
+		var hp: GPane = built[i]
+		hp.on_break = func():
+			if down[0]:
+				return
+			down[0] = true
+			G.chain_break(built.filter(func(q): return q != hp), "%s DOWN  +3" % ANIMAL_NAMES[kind], 3)
+	# moving it all: the skeleton is posed once a frame, and each piece of glass follows its bone
 	var lane0 := randf_range(-1.6, 1.6)
 	var ph := randf() * TAU
 	var warned := [false]
-	var built := []
-	for i in parts.size():
-		var e: Array = parts[i]
-		var p: GPane = G.pane(g, e[0], d + float(e[2]), e[1], -1, i == head or e[3] == "body")
-		built.append(p)
-	var head_p: GPane = built[head]
-	var rest := built.filter(func(q): return q != head_p)
-	head_p.on_break = func(): G.chain_break(rest, "%s DOWN  +3" % ANIMAL_NAMES[kind], 3)
+	var pose := {"t": -1.0, "ahead": -1.0, "xf": {}}
 	for i in built.size():
 		var p: GPane = built[i]
-		var role: String = parts[i][3]
+		var bone: String = parts[i][4]
 		var is_head := i == head
 		p.move = func(pp: GPane, t: float, ahead: float):
-			# where it is: far beyond its meeting point, coming in; into your lane at the end
-			var home := clampf(ahead / 30.0, 0.0, 1.0)
-			var x := lane0 * home + sin(t * 1.3 + ph) * weave * home + sin(t * 2.0 + ph) * 0.15
-			var y := absf(sin(t * gait + ph)) * hop
-			var z := -ahead * run
-			var ang := 0.0
-			var axis := Vector3(1, 0, 0)
-			var pivot := Vector2.ZERO
-			var flip := 1.0
-			match kind:
-				"bird":
-					# it dives out of the sky as it comes
-					var k := clampf((ahead - 12.0) / 40.0, 0.0, 1.0)
-					y = 5.0 * k * k + sin(t * 3.0 + ph) * 0.15
-				"fish":
-					# leaping from side to side across the way
-					var u := fposmod(t * 0.55 + ph, 2.0)
-					var dir := 1.0 if u < 1.0 else -1.0
-					var f := fposmod(u, 1.0)
-					x = lerpf(-2.6, 2.6, f) * dir * home + x * (1.0 - home)
-					y = sin(f * PI) * 1.3 - 0.5
-					if home < 0.3:
-						y = lerpf(0.0, y, home / 0.3)
-					flip = dir
-					axis = Vector3(0, 0, 1)
-					pivot = Vector2(0, EYE)
-					ang = cos(f * PI) * 0.5 * dir
-			match role:
-				"leg_a", "leg_b":
-					axis = Vector3(1, 0, 0)
-					var b := Glass.bounds(pp.poly)
-					pivot = Vector2(0, pp.base.origin.y + b.end.y)
-					ang = sin(t * gait + ph + (0.0 if role == "leg_a" else PI)) * 0.55
-				"wing_r", "wing_l":
-					axis = Vector3(0, 0, 1)
-					pivot = Vector2(0.3 if role == "wing_r" else -0.3, EYE)
-					ang = sin(t * 7.0 + ph) * 0.55 * (1.0 if role == "wing_r" else -1.0)
-				"tail":
-					axis = Vector3(0, 0, 1)
-					pivot = Vector2(0.5, 1.5)
-					ang = sin(t * gait * 0.5 + ph) * 0.4
-			var bs := Basis(axis, ang)
-			var o := pp.base.origin
-			var pv := Vector3(pivot.x, pivot.y, o.z)
-			var pos := pv + bs * (o - pv)
-			if flip < 0.0:
-				bs = Basis.from_scale(Vector3(-1, 1, 1)) * bs
-				pos.x = -pos.x
-			pp.node.transform = Transform3D(bs, pos + Vector3(x, y, z))
+			if pose.t != t or pose.ahead != ahead:
+				pose.t = t
+				pose.ahead = ahead
+				pose.xf = _pose(G, kind, A, bones, d, t, ahead, lane0, ph)
+			pp.node.transform = pose.xf[bone] * pp.base
+			# it runs at you: what breaks off it flies on at you
+			pp.vel = Vector3(0, 0, A.run * G.speed)
 			if is_head and not warned[0] and ahead < 70.0 and ahead > 20.0:
 				warned[0] = true
 				G.animal_warn(ANIMAL_NAMES[kind])
 	G.mount(G.gates.find(g), kind)
+
+
+## a four-legged body: the chest you see head on, the back seen from above, the flanks from the side,
+## and four legs of two parts each (a thigh on the hip, a shin on the knee, a paw)
+static func _quadruped(bones: Dictionary, parts: Array, Q: Dictionary) -> void:
+	var w: float = Q.w
+	var y0: float = Q.chest[0]
+	var y1: float = Q.chest[1]
+	var ln: float = Q.len
+	parts.append([PackedVector2Array([Vector2(-w, y0 + 0.1), Vector2(-w * 0.6, y0), Vector2(w * 0.6, y0), Vector2(w, y0 + 0.1), Vector2(w, y1 - 0.1), Vector2(w * 0.7, y1), Vector2(-w * 0.7, y1), Vector2(-w, y1 - 0.1)]), "beast_hard", "f", 0.35, "root", true])
+	# the back, from the shoulders to the haunches
+	parts.append([PackedVector2Array([Vector2(-w * 0.8, 0.0), Vector2(w * 0.8, 0.0), Vector2(w * 0.9, ln * 0.7), Vector2(w * 0.6, ln), Vector2(-w * 0.6, ln), Vector2(-w * 0.9, ln * 0.7)]), "beast", "top", Vector3(0, y1 - 0.02, 0.4), "root", false])
+	for sd in [-1.0, 1.0]:
+		# a flank: deep at the chest, tucked up at the belly, round at the haunch
+		var tuck := 0.18 if Q.lean == "slim" else 0.05
+		parts.append([PackedVector2Array([Vector2(0.0, y0), Vector2(ln, y0 + tuck), Vector2(ln, y1 - 0.05), Vector2(ln * 0.5, y1), Vector2(0.0, y1 - 0.02)]), "beast", "side", Vector3(sd * w * 0.92, 0.0, 0.4), "root", false])
+	var hip: float = Q.hip
+	var knee: float = Q.knee
+	var lw: float = Q.lw
+	# where each leg sits and its place in the gait
+	var legs := [["fl", -Q.fx, 0.45], ["fr", Q.fx, 0.45], ["hl", -Q.hx, 0.4 + ln], ["hr", Q.hx, 0.4 + ln]]
+	for L in legs:
+		var nm: String = L[0]
+		var x: float = L[1]
+		var z: float = L[2]
+		bones[nm + "u"] = ["root", Vector3(x, hip, z), Vector3.RIGHT, "leg_up", 0.0, 0.5]
+		bones[nm + "l"] = [nm + "u", Vector3(x, knee, z), Vector3.RIGHT, "leg_lo", 0.0, 0.8 if nm.begins_with("f") else -0.6]
+		parts.append([Glass.rect(x - lw, x + lw, knee - 0.04, hip + 0.08), "beast", "f", z, nm + "u", false])
+		parts.append([Glass.rect(x - lw * 0.75, x + lw * 0.75, 0.13, knee + 0.02), "beast", "f", z, nm + "l", false])
+		parts.append([Glass.rect(x - lw * 1.15, x + lw * 1.15, 0.05, 0.15), "beast_hard", "f", z - 0.04, nm + "l", false])
+
+
+## when each leg of a gait comes down (0..1 of a stride)
+const GAITS := {
+	"gallop": {"fl": 0.0, "fr": 0.1, "hl": 0.5, "hr": 0.6},
+	"trot": {"fl": 0.0, "hr": 0.0, "fr": 0.5, "hl": 0.5},
+	"bound": {"fl": 0.0, "fr": 0.04, "hl": 0.5, "hr": 0.54},
+}
+
+
+## where every bone of the animal is now: the whole body (running at you, bobbing, pitching, leaning into
+## its turns), then each bone turned about its joint on top of its parent
+static func _pose(_G, _kind: String, A: Dictionary, bones: Dictionary, d: float, t: float, ahead: float, lane0: float, ph: float) -> Dictionary:
+	var phi: float = t * A.gait + ph
+	var home := clampf(ahead / 30.0, 0.0, 1.0)
+	var lx := func(tt: float) -> float: return lane0 * home + sin(tt * 1.3 + ph) * A.weave * home + sin(tt * 2.0 + ph) * 0.12
+	var x: float = lx.call(t)
+	var vx: float = (lx.call(t + 0.05) - x) / 0.05
+	var y := 0.0
+	var pitch := 0.0
+	var roll := -vx * 0.09
+	var z: float = -ahead * A.run
+	var mirror := 1.0
+	var spin := 0.0
+	match A.style:
+		"gallop", "trot":
+			y = A.hop * (0.5 + 0.5 * sin(phi * 2.0))
+			pitch = sin(phi) * A.pitch
+		"bound":
+			y = A.hop * maxf(0.0, sin(phi))
+			pitch = cos(phi) * A.pitch
+		"fly":
+			# it dives out of the sky as it comes, rising a little on each beat of its wings
+			var k := clampf((ahead - 12.0) / 40.0, 0.0, 1.0)
+			y = 5.0 * k * k + sin(phi) * 0.12
+			pitch = 0.25 * k
+			roll = -vx * 0.2
+		"swim":
+			# leaping from side to side across the way, nose up as it rises and down as it falls
+			var u := fposmod(t * 0.55 + ph, 2.0)
+			var dir := 1.0 if u < 1.0 else -1.0
+			var f := fposmod(u, 1.0)
+			x = lerpf(-2.6, 2.6, f) * dir * home + x * (1.0 - home)
+			y = sin(f * PI) * 1.3 - 0.5
+			if home < 0.3:
+				y = lerpf(0.0, y, home / 0.3)
+			mirror = dir
+			spin = cos(f * PI) * 0.5 * dir
+			roll = 0.0
+	var rb: Array = bones["root"]
+	var rp: Vector3 = rb[1]
+	var piv := Vector3(rp.x, rp.y, -(d + rp.z))
+	var rot := Basis(Vector3.FORWARD, roll) * Basis(Vector3.RIGHT, pitch) * Basis(Vector3.FORWARD, spin)
+	if mirror < 0.0:
+		rot = rot * Basis.from_scale(Vector3(-1, 1, 1))
+	var root := Transform3D(Basis(), Vector3(x, y, z)) * Transform3D(Basis(), piv) * Transform3D(rot, Vector3.ZERO) * Transform3D(Basis(), -piv)
+	var out := {"root": root}
+	var gait: Dictionary = GAITS.get(A.style, {})
+	for name in bones:
+		_bone(name, bones, out, gait, phi, d)
+	return out
+
+
+static func _bone(name: String, bones: Dictionary, out: Dictionary, gait: Dictionary, phi: float, d: float) -> Transform3D:
+	if out.has(name):
+		return out[name]
+	var b: Array = bones[name]
+	var parent: Transform3D = _bone(b[0], bones, out, gait, phi, d)
+	var key: String = b[3]
+	var amt: float = b[5]
+	var off: float = gait.get(name.substr(0, 2), 0.0) * TAU
+	var a := 0.0
+	match key:
+		"leg_up":
+			a = sin(phi + off) * amt
+		"leg_lo":
+			# the knee folds as the leg swings forward, and is straight while it bears the weight
+			a = maxf(0.0, sin(phi + off + PI * 0.5)) * amt
+		"neck":
+			a = sin(phi * 2.0) * amt
+		"head":
+			a = -sin(phi * 2.0 + 0.4) * amt
+		"ear":
+			a = sin(phi * 2.0 + b[4] * TAU) * amt
+		"tail":
+			a = sin(phi * 0.5) * amt
+		"wing_in":
+			a = sin(phi) * amt
+		"wing_out":
+			a = sin(phi - 0.7) * amt
+		"swim":
+			a = sin(phi - b[4] * TAU) * amt
+	var pv: Vector3 = b[1]
+	var p := Vector3(pv.x, pv.y, -(d + pv.z))
+	var xf := parent * Transform3D(Basis(), p) * Transform3D(Basis(b[2], a), Vector3.ZERO) * Transform3D(Basis(), -p)
+	out[name] = xf
+	return xf
+
+
+static func _tri(a: Vector2, b: Vector2, c: Vector2) -> PackedVector2Array:
+	return Glass.ccw(PackedVector2Array([a, b, c]))
+
+
+## a straight bar of glass from a to b
+static func _bar(a: Vector2, b: Vector2, w: float) -> PackedVector2Array:
+	var n := (b - a).normalized().orthogonal() * w
+	return Glass.ccw(PackedVector2Array([a - n, b - n, b + n, a + n]))

@@ -7,7 +7,7 @@ extends Node3D
 
 const EYE := 2.2
 const ROOM_LEN := 200.0
-const START_BALLS := 28   # 30% fewer balls than before (it was 40)
+const START_BALLS := 38   # (it was 40)
 # the balls in and out: a good player (most throws hit, the crystals taken) about holds their own,
 # so a run ends on mistakes, not on a slow bleed (with 30, -10 and +4 a near-perfect bot ran dry at 1 km)
 const JAR_BALLS := 4      # a crystal (it was 5)
@@ -147,6 +147,7 @@ var bot_balls := -1
 var pow_rate := 0.2
 var run_seed := -1
 var hud_balls := false
+var safe_top_arg := -1.0   # --safe-top=N: pretend the phone has a camera hole N high (for pictures)
 var fov_add := 17.0
 const PORTRAIT_FOV_ADD := 17.0   # the angle added on an upright phone (9:16), less on a squarer screen
 var quit_on := ""
@@ -168,6 +169,8 @@ func _ready() -> void:
 				shots_at.append(float(s))
 		elif a.begins_with("--quit-at="):
 			quit_at = float(a.substr(10))
+		elif a.begins_with("--safe-top="):
+			safe_top_arg = float(a.substr(11))
 		elif a.begins_with("--shot-dir="):
 			shot_dir = a.substr(11)
 		elif a.begins_with("--screen="):
@@ -213,6 +216,7 @@ func _ready() -> void:
 	sfx.sound_on = save.sound
 	sfx.music_on = save.music
 	hud = Hud.new()
+	hud.safe_test_top = safe_top_arg
 	add_child(hud)
 	hud.apply_settings(save)
 	hud.play_mode.connect(_start)
@@ -665,7 +669,7 @@ func _start(m: String, from_room := 0) -> void:
 	_reset(m, from_room)
 	remix = from_room / Rooms.COUNT
 	state = S.PLAY
-	balls = START_BALLS + 3
+	balls = START_BALLS
 	jar_streak = 0
 	multi = 1
 	over_t = -1.0
@@ -2435,6 +2439,10 @@ func _free_shard(mi: MeshInstance3D) -> void:
 func break_pane(p: GPane, lp: Vector2, dir: Vector3, crash := false, quiet := false) -> void:
 	if not p.alive:
 		return
+	# glass already left behind and cleared away (a chain still breaking it, one piece after another)
+	if not is_instance_valid(p.node):
+		p.alive = false
+		return
 	p.alive = false
 	_ev("break", {"kind": p.kind, "area": snappedf(absf(Glass.area(p.poly)), 0.1), "crash": crash, "door": p.gate.door, "bonus": p.bonus > 0, "quiet": quiet})
 	if not crash:
@@ -2510,6 +2518,7 @@ func break_pane(p: GPane, lp: Vector2, dir: Vector3, crash := false, quiet := fa
 		var mass := clampf(0.5 + absf(Glass.area(cell)) * 0.9 + K.t * 1.2, 0.5, 3.0)
 		var v := (dir * (2.0 + 9.0 * near) + away.normalized() * (1.0 + 3.5 * near) + Vector3(0, randf_range(0.2, 1.6), 0)) / mass
 		v += Vector3(randf_range(-0.5, 0.5), randf_range(-0.3, 0.3), randf_range(-0.5, 0.5))
+		v += p.vel
 		if crash:
 			v = away.normalized() * randf_range(2.0, 5.0) / mass + Vector3(0, randf_range(1.0, 3.0), -speed * 0.6)
 		elif p.gate.door:

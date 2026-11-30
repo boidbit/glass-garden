@@ -22,8 +22,10 @@ const KINDS := {
 	"frosted": {"t": 0.08, "hp": 1, "face": Color(0.86, 0.9, 0.92, 0.8), "side": Color(0.78, 0.85, 0.88, 0.95), "rim": Color(0.95, 0.97, 0.98, 0.6), "rim_w": 0.04, "pieces": 12},
 	# blast glass: when it breaks it takes the glass round it with it (the one glass with a warning colour)
 	# the glass of the animals: bright, glowing at the edges, so you see them coming
-	"beast": {"t": 0.12, "hp": 1, "face": Color(0.55, 0.95, 1.0, 0.55), "side": Color(0.35, 0.85, 0.98, 0.95), "rim": Color(0.75, 1.0, 1.0, 0.95), "rim_w": 0.07, "pieces": 10},
-	"beast_hard": {"t": 0.3, "hp": 2, "face": Color(0.45, 0.82, 0.95, 0.62), "side": Color(0.28, 0.7, 0.88, 0.96), "rim": Color(0.7, 1.0, 1.0, 0.95), "rim_w": 0.09, "pieces": 8},
+	"beast": {"t": 0.12, "hp": 1, "face": Color(0.55, 0.95, 1.0, 0.55), "side": Color(0.35, 0.85, 0.98, 0.95), "rim": Color(0.75, 1.0, 1.0, 0.95), "rim_w": 0.07, "pieces": 18},
+	# the eyes of the animals: small, bright, glowing
+	"eye": {"t": 0.06, "hp": 1, "face": Color(1.0, 0.86, 0.4, 0.95), "side": Color(1.0, 0.7, 0.25, 1.0), "rim": Color(1.0, 0.95, 0.7, 1.0), "rim_w": 0.03, "pieces": 4},
+	"beast_hard": {"t": 0.3, "hp": 2, "face": Color(0.45, 0.82, 0.95, 0.62), "side": Color(0.28, 0.7, 0.88, 0.96), "rim": Color(0.7, 1.0, 1.0, 0.95), "rim_w": 0.09, "pieces": 16},
 	"blast": {"t": 0.12, "hp": 1, "face": Color(0.95, 0.55, 0.3, 0.45), "side": Color(0.85, 0.38, 0.18, 0.95), "rim": Color(1.0, 0.7, 0.4, 0.9), "rim_w": 0.06, "pieces": 12},
 }
 
@@ -408,5 +410,99 @@ static func slab_mesh(poly: PackedVector2Array, kind: String, rim_scale := 1.0, 
 	ra[Mesh.ARRAY_VERTEX] = rv
 	ra[Mesh.ARRAY_COLOR] = rc
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ra)
-	mesh.surface_set_material(1, glow_rim_mat if (color_id >= 0 or kind == "blast") else rim_mat)
+	mesh.surface_set_material(1, glow_rim_mat if (color_id >= 0 or kind in GLOW_RIM) else rim_mat)
+	return mesh
+
+
+# kinds of glass whose edges glow in their own colour
+const GLOW_RIM := ["blast", "beast", "beast_hard", "eye"]
+
+
+## a pane made of many small pieces of glass, set close like a mosaic, each a little different in shade
+## (one mesh, so it costs no more to draw than one pane; it still breaks and is hit as one piece)
+static func mosaic_mesh(poly: PackedVector2Array, kind: String, cell := 0.2) -> ArrayMesh:
+	mats()
+	var b := bounds(poly)
+	# no more than about 40 little pieces to a part
+	var ar := absf(area(poly))
+	cell = maxf(cell, sqrt(ar / 40.0))
+	var seeds := PackedVector2Array()
+	var y := b.position.y + cell * 0.5
+	var row := 0
+	while y < b.end.y:
+		var x := b.position.x + cell * (0.5 if row % 2 == 0 else 1.0)
+		while x < b.end.x:
+			var q := Vector2(x, y) + Vector2(randf_range(-0.3, 0.3), randf_range(-0.3, 0.3)) * cell
+			if inside(poly, q, -0.01):
+				seeds.append(q)
+			x += cell
+		y += cell * 0.87
+		row += 1
+	if seeds.size() < 2:
+		return slab_mesh(poly, kind)
+	var cells := voronoi(poly, seeds)
+	var K: Dictionary = KINDS[kind]
+	var L := look(kind)
+	var hz: float = K.t * 0.5
+	var vs := PackedVector3Array()
+	var ns := PackedVector3Array()
+	var cs := PackedColorArray()
+	var us := PackedVector2Array()
+	var rv := PackedVector3Array()
+	var rc := PackedColorArray()
+	for c0 in cells:
+		var cc := centroid(c0)
+		# a hair's gap between the pieces, so you see each one
+		var c := PackedVector2Array()
+		for q in c0:
+			c.append(cc + (q - cc) * 0.9)
+		var n := c.size()
+		var sh := randf_range(0.82, 1.18)
+		var face: Color = L[0]
+		face = Color(clampf(face.r * sh, 0, 1), clampf(face.g * sh, 0, 1), clampf(face.b * randf_range(0.92, 1.12), 0, 1), face.a)
+		var side: Color = L[1]
+		var hzc := hz * randf_range(0.7, 1.0)
+		for z in [hzc, -hzc]:
+			var nz := Vector3(0, 0, signf(z))
+			for i in range(1, n - 1):
+				for q in [c[0], c[i], c[i + 1]]:
+					vs.append(Vector3(q.x, q.y, z))
+					ns.append(nz)
+					cs.append(face)
+					us.append(q / 2.2)
+		for i in n:
+			var a := c[i]
+			var e2 := c[(i + 1) % n]
+			var e := (e2 - a).normalized()
+			var nn := Vector3(e.y, -e.x, 0)
+			for v in [Vector3(a.x, a.y, hzc), Vector3(e2.x, e2.y, hzc), Vector3(e2.x, e2.y, -hzc), Vector3(a.x, a.y, hzc), Vector3(e2.x, e2.y, -hzc), Vector3(a.x, a.y, -hzc)]:
+				vs.append(v)
+				ns.append(nn)
+				cs.append(side)
+				us.append(Vector2(0.5, 0.5))
+		# a thin bright edge round each little piece
+		var w := minf(0.022, cell * 0.12)
+		for z in [hzc + 0.003, -hzc - 0.003]:
+			for i in n:
+				var j := (i + 1) % n
+				var ii := c[i] + (cc - c[i]).normalized() * w
+				var ij := c[j] + (cc - c[j]).normalized() * w
+				for v in [Vector3(c[i].x, c[i].y, z), Vector3(c[j].x, c[j].y, z), Vector3(ij.x, ij.y, z), Vector3(c[i].x, c[i].y, z), Vector3(ij.x, ij.y, z), Vector3(ii.x, ii.y, z)]:
+					rv.append(v)
+					rc.append(L[2])
+	var mesh := ArrayMesh.new()
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = vs
+	arr[Mesh.ARRAY_NORMAL] = ns
+	arr[Mesh.ARRAY_COLOR] = cs
+	arr[Mesh.ARRAY_TEX_UV] = us
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	mesh.surface_set_material(0, glass_mat)
+	var ra := []
+	ra.resize(Mesh.ARRAY_MAX)
+	ra[Mesh.ARRAY_VERTEX] = rv
+	ra[Mesh.ARRAY_COLOR] = rc
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ra)
+	mesh.surface_set_material(1, glow_rim_mat if kind in GLOW_RIM else rim_mat)
 	return mesh
