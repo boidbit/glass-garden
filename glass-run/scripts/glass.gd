@@ -21,6 +21,9 @@ const KINDS := {
 	# frosted: you cannot see what is behind it
 	"frosted": {"t": 0.08, "hp": 1, "face": Color(0.86, 0.9, 0.92, 0.8), "side": Color(0.78, 0.85, 0.88, 0.95), "rim": Color(0.95, 0.97, 0.98, 0.6), "rim_w": 0.04, "pieces": 12},
 	# blast glass: when it breaks it takes the glass round it with it (the one glass with a warning colour)
+	# the glass of the animals: bright, glowing at the edges, so you see them coming
+	"beast": {"t": 0.12, "hp": 1, "face": Color(0.55, 0.95, 1.0, 0.55), "side": Color(0.35, 0.85, 0.98, 0.95), "rim": Color(0.75, 1.0, 1.0, 0.95), "rim_w": 0.07, "pieces": 10},
+	"beast_hard": {"t": 0.3, "hp": 2, "face": Color(0.45, 0.82, 0.95, 0.62), "side": Color(0.28, 0.7, 0.88, 0.96), "rim": Color(0.7, 1.0, 1.0, 0.95), "rim_w": 0.09, "pieces": 8},
 	"blast": {"t": 0.12, "hp": 1, "face": Color(0.95, 0.55, 0.3, 0.45), "side": Color(0.85, 0.38, 0.18, 0.95), "rim": Color(1.0, 0.7, 0.4, 0.9), "rim_w": 0.06, "pieces": 12},
 }
 

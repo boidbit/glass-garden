@@ -79,6 +79,13 @@ var last_kind := ""
 var look_now := {}
 var cam_pitch := -2.5
 var roll := 0.0
+# running upside down: 0 the right way up, 1 on the ceiling (eased between)
+var flip_k := 0.0
+var flip_on := false
+var _flip_rooms := {}
+# the animals: their own dice, so each run they come somewhere else
+var beast_rng := RandomNumberGenerator.new()
+var next_beast := 0.0
 var mood := -1
 var backdrop: MeshInstance3D
 var shadow_mat: StandardMaterial3D
@@ -798,6 +805,15 @@ func _reset(m: String, from_room := 0) -> void:
 		dist = from_room * ROOM_LEN
 	next_seg = int(floor(dist / SEG))
 	next_obs = dist + 30.0
+	flip_k = 0.0
+	flip_on = false
+	roll = 0.0
+	_flip_rooms.clear()
+	if run_seed >= 0:
+		beast_rng.seed = run_seed + 77
+	else:
+		beast_rng.randomize()
+	next_beast = dist + beast_rng.randf_range(80.0, 150.0)
 	_set_world(_world_at(dist), true)
 	_stream()
 	_place_camera(0.0)
@@ -970,6 +986,7 @@ func _stream() -> void:
 			seed(hash([next_seg, remix, "x"]))
 		_extras(d0, sec)
 		_spawn_in(d0, d0 + SEG)
+		_beasts(d0, d0 + SEG)
 		next_seg += 1
 	while segs.size() and segs[0].d + SEG < dist - 6.0:
 		segs[0].node.queue_free()
@@ -1270,6 +1287,111 @@ func _more_glass(rr: int, a: float, b: float) -> void:
 				Obstacles.build(self, mk, dm, mini(6, 1 + rmx + rr / 8))
 		prev_m = next_m
 		prev_kind = next_kind
+
+
+## the glass animals: any of them, anywhere, now and then, never in the way of other glass or upside down
+func _beasts(a: float, b: float) -> void:
+	if mode != "endless" and mode != "calm":
+		return
+	while next_beast < b:
+		var d0 := maxf(next_beast, a)
+		next_beast += beast_rng.randf_range(50.0, 100.0) if mode == "endless" else beast_rng.randf_range(140.0, 240.0)
+		for k in 16:
+			var d := d0 + k * 4.0
+			if not _beast_ok(d):
+				continue
+			var kinds: Array = Obstacles.ANIMALS if section_at(d) != "sky" else Obstacles.ANIMAL_SKY
+			var hard := _room_of(d) if mode == "endless" else 1
+			Obstacles.animal(self, kinds[beast_rng.randi() % kinds.size()], d, hard)
+			break
+
+
+func _beast_ok(d: float) -> bool:
+	if d < 60.0 or d < dist + 100.0:
+		return false
+	if section_at(d - 6.0) != section_at(d + 6.0):
+		return false
+	for k in range(-40, 16, 8):
+		if _flip_at(d + k):
+			return false
+	for g in gates:
+		if g.d > d - 9.0 and g.d < d + 11.0:
+			return false
+	if mode == "calm":
+		return absf(next_obs - d) > 12.0
+	var r := _room_of(d)
+	if Rooms.has_door(r) and absf(_door_d(r) - d) < 24.0:
+		return false
+	if r > 0 and Rooms.has_door(r - 1) and absf(_door_d(r - 1) - d) < 24.0:
+		return false
+	for rr in [r, r + 1]:
+		for e in Rooms.entries(rr):
+			var ed: float = rr * ROOM_LEN + float(e[0])
+			if e[1] == "boss" and absf(ed - d) < 40.0:
+				return false
+			if ed > d - 9.0 and ed < d + 11.0:
+				return false
+	return true
+
+
+func animal_warn(name: String) -> void:
+	if state != S.PLAY:
+		return
+	hud.show_toast("%s INCOMING!" % name, Color("7ff3ff"), 0.6)
+	sfx.play("heavy", -4.0, 0.6)
+	vibe(30)
+	_ev("animal", {"kind": name})
+	if auto:
+		print("ANIMAL %s d=%d" % [name, int(dist)])
+
+
+## running upside down: a stretch along the ceiling in about one room in three (not in the turning rooms,
+## a boss's, the room after a door, or where the stretch would reach the open sky)
+func _flip_room(r: int) -> bool:
+	if _flip_rooms.has(r):
+		return _flip_rooms[r]
+	var ok := r >= 1 and posmod(r, 3) != 0
+	if mode == "endless":
+		ok = ok and not Rooms.spins(r)
+		for e in Rooms.entries(r):
+			if e[1] == "boss":
+				ok = false
+	if ok:
+		var l := FLIP_A
+		while l <= FLIP_B:
+			if section_at(r * ROOM_LEN + l) == "sky":
+				ok = false
+				break
+			l += 8.0
+	_flip_rooms[r] = ok
+	return ok
+
+
+const FLIP_A := 36.0
+const FLIP_B := 136.0
+
+
+func _flip_at(d: float) -> bool:
+	if mode != "endless" and mode != "calm":
+		return false
+	var r := _room_of(d)
+	var l := d - r * ROOM_LEN
+	return l >= FLIP_A and l < FLIP_B and _flip_room(r)
+
+
+## how gravity pulls now: down, or up to the ceiling when you run upside down (eased as the world turns over)
+func grav_y() -> float:
+	var f := flip_k * flip_k * (3.0 - 2.0 * flip_k)
+	return -GRAV * cos(PI * f)
+
+
+## the height of the roof over the way here
+func _roof_at(sec: String) -> float:
+	if sec == "hall":
+		return 14.2
+	if sec == "tunnel":
+		return Worlds.T_C.y + Worlds.T_R - 0.6
+	return CEIL - 0.1
 
 
 # ---------- helpers the obstacles use ----------
@@ -1615,6 +1737,14 @@ func _process(delta: float) -> void:
 	_update_shards(dt)
 	_run_anims(dt)
 	fx.step(dt, flying)
+	var fw := _flip_at(dist + 4.0)
+	if fw != flip_on:
+		flip_on = fw
+		hud.show_toast("UPSIDE DOWN!" if fw else "RIGHT WAY UP", Color("ffd36b"), 0.6)
+		_ev("flip", {"on": fw})
+		if auto:
+			print("FLIP %s d=%d" % [fw, int(dist)])
+	flip_k = move_toward(flip_k, 1.0 if fw else 0.0, dt * 1.1)
 	_place_camera(dt)
 	_look_step(dt)
 	var w := _world_at(dist)
@@ -1698,7 +1828,8 @@ func _place_camera(dt: float) -> void:
 		else:
 			roll = lerp_angle(roll, sin(t * 0.55) * 0.26, 1.0 - exp(-dt * 2.0))
 	else:
-		roll = lerp_angle(roll, 0.0, 1.0 - exp(-dt * 1.5))
+		var f := flip_k * flip_k * (3.0 - 2.0 * flip_k)
+		roll = lerp_angle(roll, PI * f, 1.0 - exp(-dt * (6.0 if flip_k > 0.0 else 1.5)))
 	cam.rotation = Vector3(deg_to_rad(cam_pitch), sin(dist * 0.05) * 0.015, sin(dist * 0.07) * 0.012 + off.x * 0.1 + roll)
 	cam.fov = 62.0 + clampf((speed - 9.0) * 0.8, 0.0, 6.0) + fov_kick
 	if shorts:
@@ -1903,7 +2034,7 @@ func _assist(dir: Vector3) -> Vector3:
 		best_pt = o + dir * (reach / maxf(0.2, -dir.z))
 	var aim: Vector3 = best_pt
 	var flight := from.distance_to(aim) / (BALL_SPEED + speed)
-	aim.y += 0.5 * GRAV * flight * flight
+	aim.y -= 0.5 * grav_y() * flight * flight
 	return (aim - from).normalized()
 
 
@@ -1939,7 +2070,8 @@ func _update_balls(dt: float) -> void:
 		var node: MeshInstance3D = b.node
 		var a: Vector3 = node.position
 		var v: Vector3 = b.v
-		v.y -= GRAV * dt
+		var gy := grav_y()
+		v.y += gy * dt
 		var nb := a + v * dt
 		# one ball, one glass: the first pane this step crosses (nearest first) takes the ball.
 		# A pane that breaks stops it where it struck, and it drops through the hole; a pane that holds
@@ -2036,6 +2168,14 @@ func _update_balls(dt: float) -> void:
 				v.y = 0.0
 			v.x *= 0.95
 			v.z *= 0.985
+		if gy > 0.0 and bsec != "sky":
+			# upside down: the roof is the floor now
+			var roof := _roof_at(bsec) - BALL_R
+			if nb.y > roof:
+				nb.y = roof
+				v.y = -absf(v.y) * 0.38 if absf(v.y) > 1.0 else 0.0
+				v.x *= 0.95
+				v.z *= 0.985
 		var lim := INF if bsec == "sky" else (Worlds.HALL_W - 0.1 if bsec == "hall" else HALF_W) - BALL_R
 		if absf(nb.x) > lim:
 			# the side wall: a heavy glancing knock, not a bounce like rubber
@@ -2544,7 +2684,8 @@ var frame_mat: StandardMaterial3D
 ## nothing floats: every pane gets a frame, and then posts to the floor (if it stands), a rod up to a rail
 ## (if it slides), or an axle and a strut (if it turns); glass that falls from the sky only has its frame
 func mount(n0: int, type: String) -> void:
-	var falling := type in ["drop", "fall_blocks", "tile_rain", "crystals"]
+	var falling := type in ["drop", "fall_blocks", "tile_rain", "crystals", "crusher", "conveyor", "pistons"]
+	var beast := type in Obstacles.ANIMALS
 	for gi in range(n0, gates.size()):
 		var g: GGate = gates[gi]
 		var sec := section_at(g.d)
@@ -2558,6 +2699,8 @@ func mount(n0: int, type: String) -> void:
 		for p: GPane in g.panes:
 			if p.move.is_valid():
 				p.move.call(p, 0.0, 300.0)
+			if beast:
+				continue
 			var b := Glass.bounds(p.poly)
 			var moving := p.move.is_valid() or p.charge >= 0.0
 			var fm := _frame_mesh(p)
@@ -2957,10 +3100,16 @@ func _update_shards(dt: float) -> void:
 			if s.has("slide"):
 				v *= exp(-dt * 1.2)
 			else:
-				v.y -= 14.0 * dt
+				v.y += 14.0 * dt * grav_y() / GRAV
 				v *= exp(-dt * 0.15)
 			pos += v * dt
 			var sec := section_at(-pos.z)
+			if grav_y() > 0.0 and sec != "sky" and pos.y > _roof_at(sec):
+				# upside down: pieces fall up onto the roof and skid there
+				pos.y = _roof_at(sec)
+				v.y = -absf(v.y) * 0.3
+				v.x *= exp(-dt * 6.0)
+				v.z *= exp(-dt * 6.0)
 			# the floor: glass bounces a little, skids, and comes to rest
 			if pos.y < 0.05 and sec != "sky":
 				pos.y = 0.05
@@ -3688,14 +3837,48 @@ func _ball_tests() -> void:
 	_sim(1.5)
 	_report("two panes 0.6 m apart", broken == 1 and hit_calls == 1, "broken=%d hits=%d ball_z=%.1f" % [broken, hit_calls, -b.node.position.z])
 	# 3. layers and frosted, as the game builds them
-	for ty in ["layers", "frosted", "chessboard", "blocks", "collapse", "tube", "scissors", "honeycomb", "arches", "diamonds", "crystals", "bubbles", "star"]:
+	for ty in ["layers", "frosted", "chessboard", "blocks", "collapse", "tube", "scissors", "honeycomb", "arches", "diamonds", "crystals", "bubbles", "star", "crusher", "gears", "conveyor", "ferris", "pistons", "wolf", "bull", "deer", "bird", "fish"]:
 		_test_room()
 		Obstacles.build(self, ty, 12.0, 3)
 		_move_gates()
 		b = _fire_at(eye + Vector3(0, 0, -12.0))
 		_sim(1.8)
-		var linked: bool = ty in ["blocks", "collapse", "star"]
+		var linked: bool = ty in ["blocks", "collapse", "star", "crusher", "gears", "ferris"] or ty in Obstacles.ANIMALS
 		_report("built: " + ty, hit_calls <= 1 and (linked or broken <= 1), "broken=%d hits=%d" % [broken, hit_calls])
+	# 3b. an animal comes at you: far beyond its spot while you are far off, right on it when you get there
+	_test_room()
+	Obstacles.build(self, "wolf", 40.0, 3)
+	var wg: GGate = gates[gates.size() - 1]
+	var head_p: GPane = null
+	for q: GPane in wg.panes:
+		if q.blocks and q.kind == "beast":
+			head_p = q
+	dist = 0.0
+	_move_gates()
+	var far_z: float = -head_p.node.global_position.z
+	dist = 40.0
+	_move_gates()
+	var near_z: float = -head_p.node.global_position.z
+	_report("animal runs at you", far_z > 55.0 and absf(near_z - 40.0) < 0.5, "at 40 m off it is at %.1f, on arrival at %.1f" % [far_z, near_z])
+	# 3c. the animal's head breaks all of it
+	_test_room()
+	Obstacles.build(self, "bird", 12.0, 3)
+	dist = 12.0 - 6.0
+	t = 2.0
+	_move_gates()
+	_place_camera(0.0)
+	var hp: GPane = gates[gates.size() - 1].panes[0]
+	b = _fire_at(hp.node.global_position)
+	_sim(1.0)
+	_report("animal head breaks it all", broken >= 3, "broken=%d hits=%d" % [broken, hit_calls])
+	# 3d. upside down: a ball falls up to the roof and lies there, not out through it
+	_test_room()
+	flip_k = 1.0
+	b = _fire(Vector3(0, 0.2, -1).normalized())
+	_sim(2.5)
+	var by: float = b.node.position.y
+	flip_k = 0.0
+	_report("upside down gravity", by > CEIL - 1.0 and by <= CEIL, "ball y=%.2f roof=%.2f" % [by, CEIL - 0.1])
 	# 4. thick glass: the first ball holds and bounces back, the second breaks it
 	_test_room()
 	var tp := pane(new_gate("t", 12.0), Glass.rect(-2.4, 2.4, 0.05, 3.9), 12.0, "thick")
@@ -3865,7 +4048,7 @@ func _auto_play() -> void:
 		_fired[key] = t
 		var to: Vector3 = target_pos
 		var tt := (to - cam.position).length() / (BALL_SPEED + speed)
-		to.y += 0.5 * GRAV * tt * tt
+		to.y -= 0.5 * grav_y() * tt * tt
 		_throw((to - cam.position).normalized())
 
 

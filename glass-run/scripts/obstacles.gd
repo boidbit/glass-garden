@@ -10,19 +10,19 @@ const Y1 := 3.9
 const HALF := 6.2   # half the width of a door
 
 # the new shapes of glass, for mixing into the runs (the hand-made rooms too)
-const SHAPES := ["honeycomb", "arches", "diamonds", "crystals", "bubbles", "star"]
+const SHAPES := ["honeycomb", "arches", "diamonds", "crystals", "bubbles", "star", "crusher", "gears", "conveyor", "ferris", "pistons"]
 # what unlocks when (by room in the endless run)
 const POOL := [
 	["pane", "split", "grid", "layers", "stack", "color_row", "tempered", "frosted", "honeycomb", "arches"],
-	["slide", "doors", "rise", "hinge", "weak", "laminated", "shy", "blocks", "diamonds", "crystals"],
-	["spinner", "rotor", "pendulum", "prism", "mirror", "orbit", "blast", "star", "bubbles"],
-	["snake", "shield", "grille", "collapse", "halves"],
+	["slide", "doors", "rise", "hinge", "weak", "laminated", "shy", "blocks", "diamonds", "crystals", "conveyor", "pistons"],
+	["spinner", "rotor", "pendulum", "prism", "mirror", "orbit", "blast", "star", "bubbles", "crusher", "gears"],
+	["snake", "shield", "grille", "collapse", "halves", "ferris"],
 	["flyin", "shutters", "revolving", "charge"],
 ]
 # the ones that look right floating in the open sky (nothing standing on a floor or hanging from a roof)
-const SKY_OK := ["giant", "slide_block", "fall_blocks", "scissors", "saw_disc", "diag_blade", "blade_line", "chessboard", "tile_rain", "rot_grid", "hole_glass", "tube", "twotone", "domino", "blocks", "pane", "split", "grid", "layers", "stack", "color_row", "tempered", "frosted", "slide", "rise", "hinge", "weak", "laminated", "shy", "spinner", "rotor", "prism", "mirror", "orbit", "blast", "snake", "shield", "halves", "flyin", "charge", "shutters", "honeycomb", "arches", "diamonds", "bubbles", "star"]
+const SKY_OK := ["giant", "slide_block", "fall_blocks", "scissors", "saw_disc", "diag_blade", "blade_line", "chessboard", "tile_rain", "rot_grid", "hole_glass", "tube", "twotone", "domino", "blocks", "pane", "split", "grid", "layers", "stack", "color_row", "tempered", "frosted", "slide", "rise", "hinge", "weak", "laminated", "shy", "spinner", "rotor", "prism", "mirror", "orbit", "blast", "snake", "shield", "halves", "flyin", "charge", "shutters", "honeycomb", "arches", "diamonds", "bubbles", "star", "crusher", "gears", "conveyor", "ferris"]
 # gentler ones for the calm mode
-const CALM := ["pane", "split", "grid", "layers", "stack", "color_row", "tempered", "slide", "rise", "spinner", "orbit", "prism", "blast", "collapse", "halves", "rotor", "honeycomb", "arches", "diamonds", "bubbles"]
+const CALM := ["pane", "split", "grid", "layers", "stack", "color_row", "tempered", "slide", "rise", "spinner", "orbit", "prism", "blast", "collapse", "halves", "rotor", "honeycomb", "arches", "diamonds", "bubbles", "conveyor", "ferris"]
 
 
 static func pool_for(room: int) -> Array:
@@ -38,6 +38,9 @@ static func full(x0 := -W, x1 := W) -> PackedVector2Array:
 
 ## every obstacle, and then what holds its glass up (frames, rails, posts, axles)
 static func build(G, type: String, d: float, r: int) -> void:
+	if type in ANIMALS:
+		animal(G, type, d, r)
+		return
 	var n0: int = G.gates.size()
 	_build(G, type, d, r)
 	G.mount(n0, type)
@@ -571,6 +574,97 @@ static func _build(G, type: String, d: float, r: int) -> void:
 				p.move = func(pp: GPane, t: float, _a: float): G.spin_about(pp, hub, off + t * w)
 				pts.append(p)
 			core.on_break = func(): G.chain_break(pts, "Star down", 2)
+		# ---- machines of glass ----
+		"crusher":
+			# two thick plates, top and bottom, that slam shut across your eyes and open again: time it, or break one
+			var top: GPane = G.pane(g, Glass.rect(-W, W, EYE - 0.02, 4.6), d, "thick")
+			var bot: GPane = G.pane(g, Glass.rect(-W, W, Y0, EYE + 0.02), d + 0.02, "thick")
+			G.link([top, bot])
+			var sp := randf_range(0.38, 0.5) + minf(r, 6) * 0.02
+			var ph := randf()
+			var shut := [false]
+			for i in 2:
+				var sd := 1.0 if i == 0 else -1.0
+				var p: GPane = top if i == 0 else bot
+				p.move = func(pp: GPane, t: float, ahead: float):
+					var k := _crush_open(fposmod(t * sp + ph, 1.0))
+					pp.node.transform = pp.base.translated(Vector3(0, sd * 2.5 * k, 0))
+					if sd > 0.0:
+						if k < 0.05 and not shut[0] and ahead < 40.0:
+							shut[0] = true
+							G.thump(pp.node.global_transform.origin)
+						elif k > 0.5:
+							shut[0] = false
+			for sd in [-1.0, 1.0]:
+				_machine_box(G, g, Vector3(sd * (W + 0.35), 2.4, -d), Vector3(0.5, 4.8, 0.6))
+		"gears":
+			# a big glass gear turning at one side, its teeth sweeping through the middle; a small one turning with it
+			var hub := Vector2(s * 1.6, EYE)
+			var w := randf_range(0.7, 1.0 + minf(r, 6) * 0.06) * (1.0 if randf() < 0.5 else -1.0)
+			var disc: GPane = G.pane(g, Glass.ngon(12, 0.9, hub), d, "thick" if r >= 3 else "mid")
+			disc.move = func(pp: GPane, t: float, _a: float): G.spin_about(pp, hub, t * w)
+			var teeth := []
+			var tooth := Glass.rect(0.85, 1.95, -0.22, 0.22)
+			for i in 6:
+				var p: GPane = G.pane(g, Glass.moved(tooth, hub), d + 0.03, "mid")
+				var off := TAU * i / 6.0
+				p.move = func(pp: GPane, t: float, _a: float): G.spin_about(pp, hub, off + t * w)
+				teeth.append(p)
+			var hub2 := Vector2(-s * 1.5, EYE + 2.3)
+			var w2 := -w * 1.6
+			var small: GPane = G.pane(g, Glass.ngon(10, 0.55, hub2), d + 0.06, "mid", -1, false)
+			small.move = func(pp: GPane, t: float, _a: float): G.spin_about(pp, hub2, t * w2)
+			for i in 5:
+				var p: GPane = G.pane(g, Glass.moved(Glass.rect(0.5, 1.05, -0.16, 0.16), hub2), d + 0.08, "thin", -1, false)
+				var off := TAU * i / 5.0
+				p.move = func(pp: GPane, t: float, _a: float): G.spin_about(pp, hub2, off + t * w2)
+				teeth.append(p)
+			disc.on_break = func(): G.chain_break(teeth + [small], "Gears down", 2)
+		"conveyor":
+			# a belt across the top of the way carrying hanging panes from one side to the other
+			var n := 4
+			var gap := 3.2
+			var span := gap * n
+			var sp := randf_range(1.6, 2.4 + minf(r, 6) * 0.15) * s
+			for i in n:
+				var p: GPane = G.pane(g, Glass.rect(-0.65, 0.65, 0.6, 3.9), d, "thick" if r >= 3 and i % 2 == 1 else "mid")
+				var o0 := i * gap
+				p.move = func(pp: GPane, t: float, _a: float):
+					var x := fposmod(o0 + t * sp, span) - span * 0.5
+					pp.node.transform = pp.base.translated(Vector3(x, 0, 0))
+			_machine_box(G, g, Vector3(0, 4.15, -d), Vector3(span, 0.22, 0.5))
+			for sd in [-1.0, 1.0]:
+				_machine_box(G, g, Vector3(sd * span * 0.5, 4.15, -d), Vector3(0.6, 0.6, 0.6))
+		"ferris":
+			# a glass wheel with cabins going round it; its hub sits right in your way: break it and the lot comes down
+			var hub := Vector2(0, 2.95)
+			var core: GPane = G.pane(g, Glass.ngon(8, 0.85, hub, PI / 8.0), d, "thick" if r >= 4 else "mid")
+			var w := randf_range(0.45, 0.7) * s
+			var rest := []
+			for i in 6:
+				var off := TAU * i / 6.0
+				var spoke: GPane = G.pane(g, Glass.moved(Glass.rect(0.8, 2.1, -0.06, 0.06), hub), d + 0.05, "thin", -1, false)
+				spoke.move = func(pp: GPane, t: float, _a: float): G.spin_about(pp, hub, off + t * w)
+				rest.append(spoke)
+				var cab: GPane = G.pane(g, Glass.ngon(6, 0.42, hub + Vector2(2.1, 0)), d + 0.1, "mid", -1, false)
+				cab.move = func(pp: GPane, t: float, _a: float):
+					var a := off + t * w
+					pp.node.transform = pp.base.translated(Vector3(cos(a) * 2.1 - 2.1, sin(a) * 2.1, 0))
+				rest.append(cab)
+			core.on_break = func(): G.chain_break(rest, "Wheel down", 2)
+		"pistons":
+			# glass rams punching out of the walls one after another, like a machine keeping time
+			var sp := randf_range(0.42, 0.55) + minf(r, 6) * 0.02
+			for i in 3:
+				var dz := d + i * 5.0
+				var gi: GGate = g if i == 0 else G.new_gate("pistons", dz)
+				var sd := (1.0 if i % 2 == 0 else -1.0) * s
+				var p: GPane = G.pane(gi, Glass.rect(-1.7, 1.7, Y0, 3.9), dz, "block" if r >= 4 else "thick")
+				var ph := i * 0.33
+				p.move = func(pp: GPane, t: float, _a: float):
+					var k := _ram_out(fposmod(t * sp + ph, 1.0))
+					pp.node.transform = pp.base.translated(Vector3(sd * 5.2 * (1.0 - k), 0, 0))
+				_machine_box(G, gi, Vector3(sd * (W + 3.4), 2.0, -dz), Vector3(1.0, 4.2, 1.0))
 
 ## two door leaves that move as you come: "open" slide apart, "close" slide together, "stick" start to open and stop
 static func _doors(G, g: GGate, d: float, how: String, r: int) -> void:
@@ -631,3 +725,200 @@ static func _finale(G, d: float, style := "neon") -> void:
 		p.move = func(pp: GPane, t: float, _a: float): G.spin_about(pp, Vector2(0, EYE), off + t * 0.35)
 		rest.append(p)
 	core.on_break = func(): G.finale_break(rest, d)
+
+
+## the crusher's cycle (0..1 of a turn): open most of the time, a fast slam, held shut a moment, slowly open
+static func _crush_open(u: float) -> float:
+	if u < 0.5:
+		return 1.0
+	if u < 0.58:
+		return 1.0 - (u - 0.5) / 0.08
+	if u < 0.74:
+		return 0.0
+	var k := (u - 0.74) / 0.26
+	return k * k * (3.0 - 2.0 * k)
+
+
+## a ram's cycle: a fast punch out, held out, then back into the wall and a rest there
+static func _ram_out(u: float) -> float:
+	if u < 0.08:
+		return u / 0.08
+	if u < 0.4:
+		return 1.0
+	if u < 0.6:
+		var k := 1.0 - (u - 0.4) / 0.2
+		return k * k * (3.0 - 2.0 * k)
+	return 0.0
+
+
+## a steel box of a machine (housing, belt, roller), kept with the gate
+static func _machine_box(G, g: GGate, at: Vector3, size: Vector3) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	Worlds.box(st, Vector3.ZERO, size, Color("5a636d"))
+	st.set_material(Worlds.lit_mat)
+	var m := MeshInstance3D.new()
+	m.mesh = st.commit()
+	m.position = at
+	G.decor(g, m)
+
+
+# ---------- animals of glass, running at you ----------
+const ANIMALS := ["wolf", "bull", "deer", "bird", "fish"]
+const ANIMAL_NAMES := {"wolf": "WOLF", "bull": "BULL", "deer": "STAG", "bird": "HAWK", "fish": "LEAPING FISH"}
+const ANIMAL_SKY := ["bird", "fish"]
+
+
+## a glass animal running at you: built at d (where it meets you), it starts far beyond and comes at you,
+## and in the last thirty metres it turns into your lane. Its head (the bright glass) breaks the whole of it.
+static func animal(G, kind: String, d: float, r: int) -> void:
+	var g: GGate = G.new_gate(kind, d)
+	var run := 0.55
+	var parts := []   # [poly, kind, z, role, blocks]
+	var head := 0     # which part is the head
+	var gait := 9.0
+	var weave := 0.7
+	var hop := 0.16
+	match kind:
+		"wolf":
+			parts = [
+				[Glass.rect(-0.75, 0.75, 0.95, 1.7), "beast_hard", 0.5, "body"],
+				[PackedVector2Array([Vector2(-0.55, 2.0), Vector2(-0.22, 1.72), Vector2(0.22, 1.72), Vector2(0.55, 2.0), Vector2(0.45, 2.55), Vector2(-0.45, 2.55)]), "beast", 0.0, "head"],
+				[PackedVector2Array([Vector2(-0.48, 2.5), Vector2(-0.12, 2.55), Vector2(-0.4, 3.1)]), "beast", 0.02, "part"],
+				[PackedVector2Array([Vector2(0.12, 2.55), Vector2(0.48, 2.5), Vector2(0.4, 3.1)]), "beast", 0.02, "part"],
+				[Glass.rect(-0.42, -0.22, 0.05, 1.05), "beast", 0.3, "leg_a"],
+				[Glass.rect(0.22, 0.42, 0.05, 1.05), "beast", 0.3, "leg_b"],
+				[Glass.rect(-0.7, -0.5, 0.05, 1.0), "beast", 1.0, "leg_b"],
+				[Glass.rect(0.5, 0.7, 0.05, 1.0), "beast", 1.0, "leg_a"],
+				[PackedVector2Array([Vector2(0.45, 1.45), Vector2(0.7, 1.55), Vector2(1.05, 2.35)]), "beast", 1.2, "tail"],
+			]
+			head = 1
+			run = 0.6
+			gait = 10.0
+		"bull":
+			parts = [
+				[Glass.rect(-1.2, 1.2, 0.85, 1.95), "beast_hard", 0.6, "body"],
+				[PackedVector2Array([Vector2(-0.72, 1.9), Vector2(-0.4, 1.55), Vector2(0.4, 1.55), Vector2(0.72, 1.9), Vector2(0.66, 2.6), Vector2(-0.66, 2.6)]), "beast_hard", 0.0, "head"],
+				[PackedVector2Array([Vector2(0.6, 2.38), Vector2(1.55, 2.85), Vector2(1.6, 3.15), Vector2(0.66, 2.62)]), "beast", 0.02, "part"],
+				[PackedVector2Array([Vector2(-0.6, 2.38), Vector2(-0.66, 2.62), Vector2(-1.6, 3.15), Vector2(-1.55, 2.85)]), "beast", 0.02, "part"],
+				[Glass.rect(-0.7, -0.42, 0.05, 0.95), "beast", 0.3, "leg_a"],
+				[Glass.rect(0.42, 0.7, 0.05, 0.95), "beast", 0.3, "leg_b"],
+				[Glass.rect(-1.15, -0.87, 0.05, 0.9), "beast", 1.2, "leg_b"],
+				[Glass.rect(0.87, 1.15, 0.05, 0.9), "beast", 1.2, "leg_a"],
+			]
+			head = 1
+			run = 0.4
+			gait = 7.0
+			weave = 0.35
+			hop = 0.1
+		"deer":
+			parts = [
+				[Glass.rect(-0.55, 0.55, 1.25, 1.85), "beast_hard", 0.5, "body"],
+				[PackedVector2Array([Vector2(-0.38, 2.05), Vector2(-0.12, 1.82), Vector2(0.12, 1.82), Vector2(0.38, 2.05), Vector2(0.32, 2.5), Vector2(-0.32, 2.5)]), "beast", 0.0, "head"],
+				[Glass.moved(Glass.turned(Glass.rect(-0.05, 0.05, 0.0, 1.0), -0.5), Vector2(0.22, 2.45)), "beast", 0.03, "part"],
+				[Glass.moved(Glass.turned(Glass.rect(-0.05, 0.05, 0.0, 1.0), 0.5), Vector2(-0.22, 2.45)), "beast", 0.03, "part"],
+				[Glass.moved(Glass.turned(Glass.rect(-0.04, 0.04, 0.0, 0.55), -1.2), Vector2(0.45, 2.75)), "beast", 0.04, "part"],
+				[Glass.moved(Glass.turned(Glass.rect(-0.04, 0.04, 0.0, 0.55), 1.2), Vector2(-0.45, 2.75)), "beast", 0.04, "part"],
+				[Glass.rect(-0.38, -0.25, 0.05, 1.3), "beast", 0.3, "leg_a"],
+				[Glass.rect(0.25, 0.38, 0.05, 1.3), "beast", 0.3, "leg_b"],
+				[Glass.rect(-0.52, -0.39, 0.05, 1.3), "beast", 0.9, "leg_b"],
+				[Glass.rect(0.39, 0.52, 0.05, 1.3), "beast", 0.9, "leg_a"],
+			]
+			head = 1
+			run = 0.65
+			gait = 6.5
+			weave = 1.1
+			hop = 0.45
+		"bird":
+			parts = [
+				[Glass.ngon(8, 0.38, Vector2(0, EYE)), "beast", 0.0, "head"],
+				[PackedVector2Array([Vector2(0.3, EYE - 0.12), Vector2(2.1, EYE + 0.1), Vector2(2.2, EYE + 0.35), Vector2(0.3, EYE + 0.18)]), "beast", 0.08, "wing_r"],
+				[PackedVector2Array([Vector2(-0.3, EYE - 0.12), Vector2(-0.3, EYE + 0.18), Vector2(-2.2, EYE + 0.35), Vector2(-2.1, EYE + 0.1)]), "beast", 0.08, "wing_l"],
+				[PackedVector2Array([Vector2(-0.22, EYE - 0.3), Vector2(0.22, EYE - 0.3), Vector2(0.0, EYE - 0.95)]), "beast", 0.2, "part"],
+			]
+			head = 0
+			run = 0.75
+			weave = 0.9
+			hop = 0.0
+		"fish":
+			var body := PackedVector2Array()
+			for i in 14:
+				var a := TAU * i / 14.0
+				body.append(Vector2(cos(a) * 1.0, EYE + sin(a) * 0.45))
+			parts = [
+				[body, "beast", 0.0, "head"],
+				[PackedVector2Array([Vector2(-0.9, EYE), Vector2(-1.6, EYE + 0.5), Vector2(-1.6, EYE - 0.5)]), "beast", 0.02, "part"],
+				[PackedVector2Array([Vector2(-0.3, EYE + 0.38), Vector2(0.35, EYE + 0.4), Vector2(-0.2, EYE + 0.85)]), "beast", 0.02, "part"],
+			]
+			head = 0
+			run = 0.5
+			hop = 0.0
+	var lane0 := randf_range(-1.6, 1.6)
+	var ph := randf() * TAU
+	var warned := [false]
+	var built := []
+	for i in parts.size():
+		var e: Array = parts[i]
+		var p: GPane = G.pane(g, e[0], d + float(e[2]), e[1], -1, i == head or e[3] == "body")
+		built.append(p)
+	var head_p: GPane = built[head]
+	var rest := built.filter(func(q): return q != head_p)
+	head_p.on_break = func(): G.chain_break(rest, "%s DOWN  +3" % ANIMAL_NAMES[kind], 3)
+	for i in built.size():
+		var p: GPane = built[i]
+		var role: String = parts[i][3]
+		var is_head := i == head
+		p.move = func(pp: GPane, t: float, ahead: float):
+			# where it is: far beyond its meeting point, coming in; into your lane at the end
+			var home := clampf(ahead / 30.0, 0.0, 1.0)
+			var x := lane0 * home + sin(t * 1.3 + ph) * weave * home + sin(t * 2.0 + ph) * 0.15
+			var y := absf(sin(t * gait + ph)) * hop
+			var z := -ahead * run
+			var ang := 0.0
+			var axis := Vector3(1, 0, 0)
+			var pivot := Vector2.ZERO
+			var flip := 1.0
+			match kind:
+				"bird":
+					# it dives out of the sky as it comes
+					var k := clampf((ahead - 12.0) / 40.0, 0.0, 1.0)
+					y = 5.0 * k * k + sin(t * 3.0 + ph) * 0.15
+				"fish":
+					# leaping from side to side across the way
+					var u := fposmod(t * 0.55 + ph, 2.0)
+					var dir := 1.0 if u < 1.0 else -1.0
+					var f := fposmod(u, 1.0)
+					x = lerpf(-2.6, 2.6, f) * dir * home + x * (1.0 - home)
+					y = sin(f * PI) * 1.3 - 0.5
+					if home < 0.3:
+						y = lerpf(0.0, y, home / 0.3)
+					flip = dir
+					axis = Vector3(0, 0, 1)
+					pivot = Vector2(0, EYE)
+					ang = cos(f * PI) * 0.5 * dir
+			match role:
+				"leg_a", "leg_b":
+					axis = Vector3(1, 0, 0)
+					var b := Glass.bounds(pp.poly)
+					pivot = Vector2(0, pp.base.origin.y + b.end.y)
+					ang = sin(t * gait + ph + (0.0 if role == "leg_a" else PI)) * 0.55
+				"wing_r", "wing_l":
+					axis = Vector3(0, 0, 1)
+					pivot = Vector2(0.3 if role == "wing_r" else -0.3, EYE)
+					ang = sin(t * 7.0 + ph) * 0.55 * (1.0 if role == "wing_r" else -1.0)
+				"tail":
+					axis = Vector3(0, 0, 1)
+					pivot = Vector2(0.5, 1.5)
+					ang = sin(t * gait * 0.5 + ph) * 0.4
+			var bs := Basis(axis, ang)
+			var o := pp.base.origin
+			var pv := Vector3(pivot.x, pivot.y, o.z)
+			var pos := pv + bs * (o - pv)
+			if flip < 0.0:
+				bs = Basis.from_scale(Vector3(-1, 1, 1)) * bs
+				pos.x = -pos.x
+			pp.node.transform = Transform3D(bs, pos + Vector3(x, y, z))
+			if is_head and not warned[0] and ahead < 70.0 and ahead > 20.0:
+				warned[0] = true
+				G.animal_warn(ANIMAL_NAMES[kind])
+	G.mount(G.gates.find(g), kind)
