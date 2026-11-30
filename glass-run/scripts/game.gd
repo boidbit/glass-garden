@@ -7,11 +7,11 @@ extends Node3D
 
 const EYE := 2.2
 const ROOM_LEN := 200.0
-const START_BALLS := 40
+const START_BALLS := 28   # 30% fewer balls than before (it was 40)
 # the balls in and out: a good player (most throws hit, the crystals taken) about holds their own,
 # so a run ends on mistakes, not on a slow bleed (with 30, -10 and +4 a near-perfect bot ran dry at 1 km)
-const JAR_BALLS := 5      # a crystal
-const DOOR_BALLS := 10    # breaking a checkpoint door
+const JAR_BALLS := 4      # a crystal (it was 5)
+const DOOR_BALLS := 7     # breaking a checkpoint door (it was 10)
 const CRASH_COST := 8     # running into glass
 const SEG := Worlds.SEG
 const HALF_W := Worlds.HALF_W
@@ -20,6 +20,8 @@ const CEIL := Worlds.CEIL
 const BALL_SPEED := 38.0
 const GRAV := 14.0
 const BALL_R := 0.3     # a big heavy ball you can see fly (it was 0.21)
+# the run is a quarter faster than it was, in every mode
+const SPEED_MUL := 1.25
 
 enum S { MENU, PLAY, PAUSE, OVER, DONE }
 
@@ -656,7 +658,7 @@ func _start(m: String, from_room := 0) -> void:
 	_reset(m, from_room)
 	remix = from_room / Rooms.COUNT
 	state = S.PLAY
-	balls = START_BALLS + 5
+	balls = START_BALLS + 3
 	jar_streak = 0
 	multi = 1
 	over_t = -1.0
@@ -1199,7 +1201,12 @@ func _spawn_in(a: float, b: float) -> void:
 					"boss":
 						Obstacles.finale(self, d, Rooms.world_of(rr))
 					_:
-						Obstacles.build(self, e[1], d, hard)
+						var kind: String = e[1]
+						# half the plain panes of the hand-made rooms become one of the other shapes of glass
+						if kind in ["pane", "split", "grid", "stack"] and randf() < 0.5:
+							var shapes: Array = Obstacles.SHAPES.filter(func(k): return section_at(d) != "sky" or k in Obstacles.SKY_OK)
+							kind = shapes.pick_random()
+						Obstacles.build(self, kind, d, hard)
 			_more_glass(rr, a, b)
 		return
 	while next_obs < b:
@@ -1237,7 +1244,7 @@ func _spawn_in(a: float, b: float) -> void:
 
 ## deeper in the endless run, more glass: in a long gap between two of a room's own pieces, one more piece,
 ## more often the further you are (none in the first three rooms, at most three in four gaps)
-const MORE_KINDS := ["pane", "grid", "stack", "split", "slide", "rise", "color_row", "layers"]
+const MORE_KINDS := ["pane", "grid", "stack", "split", "slide", "rise", "color_row", "layers", "honeycomb", "arches", "diamonds", "crystals", "bubbles", "star"]
 
 
 func _more_glass(rr: int, a: float, b: float) -> void:
@@ -1257,7 +1264,10 @@ func _more_glass(rr: int, a: float, b: float) -> void:
 		if gap >= 34.0 and mid > 18.0 and dm >= a and dm < b and prev_kind != "boss" and next_kind != "boss":
 			seed(hash([rr % Rooms.COUNT, int(mid), rmx, "more"]))
 			if randf() < minf(0.75, (rr - 2) * 0.09) and section_at(dm - 5.0) == section_at(dm + 5.0):
-				Obstacles.build(self, MORE_KINDS.pick_random(), dm, mini(6, 1 + rmx + rr / 8))
+				var mk: String = MORE_KINDS.pick_random()
+				if section_at(dm) == "sky" and mk not in Obstacles.SKY_OK:
+					mk = "pane"
+				Obstacles.build(self, mk, dm, mini(6, 1 + rmx + rr / 8))
 		prev_m = next_m
 		prev_kind = next_kind
 
@@ -1592,6 +1602,7 @@ func _process(delta: float) -> void:
 		want = 6.5 + clampf(dist / Levels.L1_LEN, 0.0, 1.0) * 2.5
 	elif mode == "calm":
 		want = 5.5
+	want *= SPEED_MUL
 	speed = lerpf(speed, want, 1.0 - exp(-dt * 1.6))
 	var prev := dist
 	dist += speed * dt
@@ -2533,7 +2544,7 @@ var frame_mat: StandardMaterial3D
 ## nothing floats: every pane gets a frame, and then posts to the floor (if it stands), a rod up to a rail
 ## (if it slides), or an axle and a strut (if it turns); glass that falls from the sky only has its frame
 func mount(n0: int, type: String) -> void:
-	var falling := type in ["drop", "fall_blocks", "tile_rain"]
+	var falling := type in ["drop", "fall_blocks", "tile_rain", "crystals"]
 	for gi in range(n0, gates.size()):
 		var g: GGate = gates[gi]
 		var sec := section_at(g.d)
@@ -2924,9 +2935,9 @@ func finale_break(rest: Array, d: float) -> void:
 			return false)
 	slow_until = t + 1.2
 	score += 200
-	balls += 10
+	balls += 7
 	_ev("finale", {"n": list.size()})
-	hud.show_toast("FINALE  +10", Color("ffd36b"), 1.0)
+	hud.show_toast("FINALE  +7", Color("ffd36b"), 1.0)
 	hud.flash_screen(Color.WHITE, 0.4, 0.8)
 	sfx.play("checkpoint", 0.0)
 	shake = 0.6
@@ -3677,13 +3688,13 @@ func _ball_tests() -> void:
 	_sim(1.5)
 	_report("two panes 0.6 m apart", broken == 1 and hit_calls == 1, "broken=%d hits=%d ball_z=%.1f" % [broken, hit_calls, -b.node.position.z])
 	# 3. layers and frosted, as the game builds them
-	for ty in ["layers", "frosted", "chessboard", "blocks", "collapse", "tube", "scissors"]:
+	for ty in ["layers", "frosted", "chessboard", "blocks", "collapse", "tube", "scissors", "honeycomb", "arches", "diamonds", "crystals", "bubbles", "star"]:
 		_test_room()
 		Obstacles.build(self, ty, 12.0, 3)
 		_move_gates()
 		b = _fire_at(eye + Vector3(0, 0, -12.0))
 		_sim(1.8)
-		var linked: bool = ty in ["blocks", "collapse"]
+		var linked: bool = ty in ["blocks", "collapse", "star"]
 		_report("built: " + ty, hit_calls <= 1 and (linked or broken <= 1), "broken=%d hits=%d" % [broken, hit_calls])
 	# 4. thick glass: the first ball holds and bounces back, the second breaks it
 	_test_room()

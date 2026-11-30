@@ -9,18 +9,20 @@ const Y0 := 0.05
 const Y1 := 3.9
 const HALF := 6.2   # half the width of a door
 
+# the new shapes of glass, for mixing into the runs (the hand-made rooms too)
+const SHAPES := ["honeycomb", "arches", "diamonds", "crystals", "bubbles", "star"]
 # what unlocks when (by room in the endless run)
 const POOL := [
-	["pane", "split", "grid", "layers", "stack", "color_row", "tempered", "frosted"],
-	["slide", "doors", "rise", "hinge", "weak", "laminated", "shy", "blocks"],
-	["spinner", "rotor", "pendulum", "prism", "mirror", "orbit", "blast"],
+	["pane", "split", "grid", "layers", "stack", "color_row", "tempered", "frosted", "honeycomb", "arches"],
+	["slide", "doors", "rise", "hinge", "weak", "laminated", "shy", "blocks", "diamonds", "crystals"],
+	["spinner", "rotor", "pendulum", "prism", "mirror", "orbit", "blast", "star", "bubbles"],
 	["snake", "shield", "grille", "collapse", "halves"],
 	["flyin", "shutters", "revolving", "charge"],
 ]
 # the ones that look right floating in the open sky (nothing standing on a floor or hanging from a roof)
-const SKY_OK := ["giant", "slide_block", "fall_blocks", "scissors", "saw_disc", "diag_blade", "blade_line", "chessboard", "tile_rain", "rot_grid", "hole_glass", "tube", "twotone", "domino", "blocks", "pane", "split", "grid", "layers", "stack", "color_row", "tempered", "frosted", "slide", "rise", "hinge", "weak", "laminated", "shy", "spinner", "rotor", "prism", "mirror", "orbit", "blast", "snake", "shield", "halves", "flyin", "charge", "shutters"]
+const SKY_OK := ["giant", "slide_block", "fall_blocks", "scissors", "saw_disc", "diag_blade", "blade_line", "chessboard", "tile_rain", "rot_grid", "hole_glass", "tube", "twotone", "domino", "blocks", "pane", "split", "grid", "layers", "stack", "color_row", "tempered", "frosted", "slide", "rise", "hinge", "weak", "laminated", "shy", "spinner", "rotor", "prism", "mirror", "orbit", "blast", "snake", "shield", "halves", "flyin", "charge", "shutters", "honeycomb", "arches", "diamonds", "bubbles", "star"]
 # gentler ones for the calm mode
-const CALM := ["pane", "split", "grid", "layers", "stack", "color_row", "tempered", "slide", "rise", "spinner", "orbit", "prism", "blast", "collapse", "halves", "rotor"]
+const CALM := ["pane", "split", "grid", "layers", "stack", "color_row", "tempered", "slide", "rise", "spinner", "orbit", "prism", "blast", "collapse", "halves", "rotor", "honeycomb", "arches", "diamonds", "bubbles"]
 
 
 static func pool_for(room: int) -> Array:
@@ -508,6 +510,67 @@ static func _build(G, type: String, d: float, r: int) -> void:
 					var col := c0 if (i == 1 or i == 2 or randf() < 0.4) else c1
 					G.pane(gi, Glass.rect(x0 + 0.03, x0 + 1.17, Y0, Y1), dz, "mid", col)
 
+		# ---- shapes of glass ----
+		"honeycomb":
+			# a wall of glass cells, six-sided like a honeycomb; the one in the middle is thick
+			for cx in 5:
+				for cy in 4:
+					var c := Vector2(-2.0 + cx * 1.0, 0.75 + cy * 1.14 + (0.57 if cx % 2 == 1 else 0.0))
+					if c.y > 4.1:
+						continue
+					var mid := cx == 2 and cy == 1
+					G.pane(g, Glass.ngon(6, 0.62, c), d, "thick" if mid and r >= 2 else ["thin", "mid"][(cx + cy) % 2])
+		"arches":
+			# three tall pointed church windows side by side, one of them frosted
+			var fr := randi() % 3
+			for i in 3:
+				var x0 := -W + i * 1.6
+				G.pane(g, Glass.arch(x0 + 0.05, x0 + 1.55, Y0, 2.6), d, "frosted" if i == fr else ("laminated" if r >= 3 and i == 1 else "mid"))
+		"diamonds":
+			# diamonds of glass, turned on their points, bobbing up and down
+			for cx in 3:
+				for cy in 2:
+					var c := Vector2(-1.6 + cx * 1.6, 1.3 + cy * 1.9)
+					var p: GPane = G.pane(g, Glass.moved(Glass.turned(Glass.rect(-0.62, 0.62, -0.62, 0.62), PI * 0.25), c), d, "tempered" if (cx + cy) % 2 == 0 else "mid")
+					var sp := randf_range(1.2, 2.0)
+					var ph := g.ph + cx * 0.9 + cy * 1.7
+					p.move = func(pp: GPane, t: float, _a: float): pp.node.transform = pp.base.translated(Vector3(0, sin(t * sp + ph) * 0.35, 0))
+		"crystals":
+			# spikes of crystal growing up out of the floor as you come
+			var xs := [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5]
+			for i in xs.size():
+				var x: float = xs[i]
+				var h := randf_range(2.2, 4.4)
+				var shard := PackedVector2Array([Vector2(x - 0.42, Y0), Vector2(x + 0.42, Y0), Vector2(x + 0.26, h - 0.6), Vector2(x, h), Vector2(x - 0.26, h - 0.6)])
+				var p: GPane = G.pane(g, shard, d + randf_range(-0.4, 0.4), "thick" if r >= 4 and i % 3 == 0 else ["thin", "mid"].pick_random())
+				var late := randf_range(0.0, 5.0)
+				var depth := h + 0.3
+				p.move = func(pp: GPane, _t: float, ahead: float):
+					var k := clampf((ahead - 9.0 - late) / 8.0, 0.0, 1.0)
+					pp.node.transform = pp.base.translated(Vector3(0, -depth * k * k, 0))
+		"bubbles":
+			# round glass bubbles of all sizes floating in the way
+			var spots := [Vector2(-1.7, 1.2), Vector2(0.0, EYE), Vector2(1.7, 1.4), Vector2(-1.3, 3.5), Vector2(1.4, 3.6)]
+			for c in spots:
+				var rad := randf_range(0.5, 0.95)
+				var p: GPane = G.pane(g, Glass.ngon(14, rad, c), d + randf_range(-0.8, 0.8), ["thin", "mid", "tempered"].pick_random())
+				var sp := randf_range(0.8, 1.5)
+				var ph := randf() * TAU
+				p.move = func(pp: GPane, t: float, _a: float): pp.node.transform = pp.base.translated(Vector3(cos(t * sp * 0.7 + ph) * 0.3, sin(t * sp + ph) * 0.45, 0))
+		"star":
+			# a star of glass turning slowly: break the middle and its six points go with it
+			var hub := Vector2(0, EYE)
+			var w := randf_range(0.4, 0.8 + minf(r, 6) * 0.08) * s
+			var core: GPane = G.pane(g, Glass.ngon(6, 0.72, hub, PI / 6.0), d, "mid")
+			core.move = func(pp: GPane, t: float, _a: float): G.spin_about(pp, hub, t * w)
+			var tip := PackedVector2Array([Vector2(0.62, -0.36), Vector2(2.0, 0.0), Vector2(0.62, 0.36)])
+			var pts := []
+			for i in 6:
+				var p: GPane = G.pane(g, Glass.moved(tip, hub), d + 0.04, "thick" if r >= 4 and i % 2 == 0 else "thin", -1, false)
+				var off := TAU * i / 6.0
+				p.move = func(pp: GPane, t: float, _a: float): G.spin_about(pp, hub, off + t * w)
+				pts.append(p)
+			core.on_break = func(): G.chain_break(pts, "Star down", 2)
 
 ## two door leaves that move as you come: "open" slide apart, "close" slide together, "stick" start to open and stop
 static func _doors(G, g: GGate, d: float, how: String, r: int) -> void:
