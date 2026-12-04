@@ -326,9 +326,9 @@ func _make_scene() -> void:
 	env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_energy = 0.9
+	env.ambient_light_energy = 1.05
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.05
+	env.tonemap_exposure = 1.12
 	env.fog_enabled = true
 	env.fog_density = 0.015
 	env.fog_sky_affect = 0.0
@@ -872,11 +872,11 @@ func _set_world(w: String, now := false) -> void:
 func _apply_look(backdrop := true) -> void:
 	var k: float = look_now.sky
 	# every world is lifted into the light: the deep darks of the made-by-hand looks become dusk, not night
-	var bg: Color = _bright(look_now.bg, 0.5)
-	var hor: Color = bg.lerp(_bright(look_now.sky_hor, 0.8), k)
+	var bg: Color = _bright(look_now.bg, 0.4)
+	var hor: Color = bg.lerp(_bright(look_now.sky_hor, 0.65), k)
 	env.background_color = hor
 	env.fog_light_color = hor
-	env.ambient_light_color = _bright(look_now.amb, 0.6)
+	env.ambient_light_color = _bright(look_now.amb, 0.45)
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_density = 1.0
 	env.fog_depth_begin = lerpf(12.0, 30.0, k)
@@ -885,9 +885,9 @@ func _apply_look(backdrop := true) -> void:
 	if backdrop:
 		_draw_backdrop(k, bg, hor)
 	sun.light_color = look_now.sun
-	sun.light_energy = look_now.sun_e * 1.15
+	sun.light_energy = look_now.sun_e * 1.3
 	Glass.rim_mat.albedo_color = look_now.rim
-	Worlds.set_tint(_bright(look_now.tint, 0.85), _bright(look_now.gtint, 0.88))
+	Worlds.set_tint(_bright(look_now.tint, 0.75), _bright(look_now.gtint, 0.8))
 	# glass edges dark against a bright room, bright against a dark one
 	Glass.rim_mat.albedo_color = Color("eef6f4") if hor.get_luminance() < 0.4 else Color("1c4a50")
 
@@ -895,12 +895,12 @@ func _apply_look(backdrop := true) -> void:
 ## a colour lifted into the light: dark colours rise a lot, light ones hardly at all (value to the power gamma,
 ## below 1), its hue kept
 func _bright(c: Color, gamma: float) -> Color:
-	return Color.from_hsv(c.h, clampf(c.s * 0.92, 0.0, 1.0), pow(c.v, gamma), c.a)
+	return Color.from_hsv(c.h, clampf(c.s * 1.1, 0.0, 1.0), pow(c.v, gamma), c.a)
 
 
 ## the far wall of sky colour, with the world's skyline on it (many little shapes: drawn only when asked)
 func _draw_backdrop(k: float, bg: Color, hor: Color) -> void:
-	var top: Color = bg.lerp(_bright(look_now.sky_top, 0.6), k)
+	var top: Color = bg.lerp(_bright(look_now.sky_top, 0.5), k)
 	var low: Color = bg.lerp(look_now.ground.lerp(look_now.sky_hor, 0.35), k)
 	backdrop_im.clear_surfaces()
 	backdrop_im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
