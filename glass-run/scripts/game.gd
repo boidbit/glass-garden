@@ -326,9 +326,9 @@ func _make_scene() -> void:
 	env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_energy = 0.6
+	env.ambient_light_energy = 0.9
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 0.95
+	env.tonemap_exposure = 1.05
 	env.fog_enabled = true
 	env.fog_density = 0.015
 	env.fog_sky_affect = 0.0
@@ -871,11 +871,12 @@ func _set_world(w: String, now := false) -> void:
 
 func _apply_look(backdrop := true) -> void:
 	var k: float = look_now.sky
-	var bg: Color = look_now.bg
-	var hor: Color = bg.lerp(look_now.sky_hor, k)
+	# every world is lifted into the light: the deep darks of the made-by-hand looks become dusk, not night
+	var bg: Color = _bright(look_now.bg, 0.5)
+	var hor: Color = bg.lerp(_bright(look_now.sky_hor, 0.8), k)
 	env.background_color = hor
 	env.fog_light_color = hor
-	env.ambient_light_color = look_now.amb
+	env.ambient_light_color = _bright(look_now.amb, 0.6)
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_density = 1.0
 	env.fog_depth_begin = lerpf(12.0, 30.0, k)
@@ -884,16 +885,22 @@ func _apply_look(backdrop := true) -> void:
 	if backdrop:
 		_draw_backdrop(k, bg, hor)
 	sun.light_color = look_now.sun
-	sun.light_energy = look_now.sun_e
+	sun.light_energy = look_now.sun_e * 1.15
 	Glass.rim_mat.albedo_color = look_now.rim
-	Worlds.set_tint(look_now.tint, look_now.gtint)
+	Worlds.set_tint(_bright(look_now.tint, 0.85), _bright(look_now.gtint, 0.88))
 	# glass edges dark against a bright room, bright against a dark one
 	Glass.rim_mat.albedo_color = Color("eef6f4") if hor.get_luminance() < 0.4 else Color("1c4a50")
 
 
+## a colour lifted into the light: dark colours rise a lot, light ones hardly at all (value to the power gamma,
+## below 1), its hue kept
+func _bright(c: Color, gamma: float) -> Color:
+	return Color.from_hsv(c.h, clampf(c.s * 0.92, 0.0, 1.0), pow(c.v, gamma), c.a)
+
+
 ## the far wall of sky colour, with the world's skyline on it (many little shapes: drawn only when asked)
 func _draw_backdrop(k: float, bg: Color, hor: Color) -> void:
-	var top: Color = bg.lerp(look_now.sky_top, k)
+	var top: Color = bg.lerp(_bright(look_now.sky_top, 0.6), k)
 	var low: Color = bg.lerp(look_now.ground.lerp(look_now.sky_hor, 0.35), k)
 	backdrop_im.clear_surfaces()
 	backdrop_im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -1384,8 +1391,11 @@ const FLIP_A := 36.0
 const FLIP_B := 136.0
 
 
+const FLIP_ENABLED := false   # running upside down is switched off: you always run the right way up
+
+
 func _flip_at(d: float) -> bool:
-	if mode != "endless" and mode != "calm":
+	if not FLIP_ENABLED or (mode != "endless" and mode != "calm"):
 		return false
 	var r := _room_of(d)
 	var l := d - r * ROOM_LEN

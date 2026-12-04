@@ -772,8 +772,9 @@ const MONSTER := "monster"
 # the animals with legs: a leg shot off makes one stumble, and three hits to the legs bring it down
 const LEGGED := ["wolf", "bull", "deer", "monster"]
 const LEG_NAMES := ["fl", "fr", "hl", "hr"]
-# the chance that a hit to a leg brings the animal down at once: the first hit, the second, and the third always
-const FALL_CHANCE := [0.0, 0.15, 0.5, 1.0]
+# the chance that a hit to a leg brings the animal down, by how many leg hits it has had (index 0 is not used):
+# the first never does, the second sometimes, the third always
+const FALL_CHANCE := [0.0, 0.0, 0.4, 1.0]
 
 
 ## a glass animal running at you, made of many small pieces of glass on a skeleton that moves the way an
