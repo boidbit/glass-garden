@@ -32,7 +32,6 @@ var speed := 0.0
 var balls := START_BALLS
 var jar_streak := 0
 var multi := 1
-var cp_room := 0
 var room := -1
 var world := ""
 var t := 0.0
@@ -54,7 +53,7 @@ var combo_n := 0
 var best_combo := 0
 
 # saved
-var save := {"best": 0, "cp": 0, "l1_done": false, "l1_stars": 0, "l1_score": 0, "sound": true, "music": true, "vibe": true, "quality": 1, "fps60": true}
+var save := {"best": 0, "l1_done": false, "l1_stars": 0, "l1_score": 0, "sound": true, "music": true, "vibe": true, "quality": 1, "fps60": true}
 
 var cam: Camera3D
 var env: Environment
@@ -86,6 +85,9 @@ var _flip_rooms := {}
 # the animals: their own dice, so each run they come somewhere else
 var beast_rng := RandomNumberGenerator.new()
 var next_beast := 0.0
+const BEAST_FROM := 500.0     # metres run before the first animal may come (calm: BEAST_FROM_CALM)
+const BEAST_FROM_CALM := 300.0
+const MONSTER_FROM := 900.0   # and before the first monster
 var mood := -1
 var backdrop: MeshInstance3D
 var shadow_mat: StandardMaterial3D
@@ -206,7 +208,6 @@ func _ready() -> void:
 		elif a.begins_with("--events="):
 			ev_file = FileAccess.open(a.substr(9), FileAccess.WRITE)
 	_load()
-	cp_room = int(save.cp)
 	Glass.mats()
 	Worlds.mats()
 	_make_scene()
@@ -222,7 +223,6 @@ func _ready() -> void:
 	hud.play_mode.connect(_start)
 	hud.resume_pressed.connect(_resume)
 	hud.restart_pressed.connect(func(): _start(mode))
-	hud.continue_pressed.connect(func(): _start(mode, cp_room))
 	hud.menu_pressed.connect(_to_menu)
 	hud.pause_pressed.connect(_pause)
 	hud.setting_changed.connect(_on_setting)
@@ -274,11 +274,9 @@ func _save() -> void:
 func _on_setting(key: String, value) -> void:
 	if key == "reset":
 		save.best = 0
-		save.cp = 0
 		save.l1_done = false
 		save.l1_stars = 0
 		save.l1_score = 0
-		cp_room = 0
 		_save()
 		return
 	save[key] = value
@@ -723,7 +721,7 @@ func _game_over() -> void:
 		if nb:
 			save.best = d
 		_save()
-		hud.show_over_endless(d, save.best, int(cp_room * ROOM_LEN), nb, score)
+		hud.show_over_endless(d, save.best, nb, score)
 	else:
 		hud.show_over_level(int(dist), int(Levels.L1_LEN), score)
 
@@ -1215,7 +1213,7 @@ func _spawn_in(a: float, b: float) -> void:
 					continue
 				seed(hash([rr % Rooms.COUNT, e[0], rmx]))
 				remix = rmx
-				var hard: int = mini(6, int(e[2]) + rmx + rr / 12)
+				var hard: int = _hardness(int(e[2]), rr)
 				match e[1]:
 					"jars":
 						_jars(d)
@@ -1293,6 +1291,12 @@ func _more_glass(rr: int, a: float, b: float) -> void:
 		prev_kind = next_kind
 
 
+## how hard a piece of glass is in room rr: the room's own level, but never less than the run's climb so far,
+## so the run only ever gets harder (each world used to start again a little easier than the last ended)
+func _hardness(own: int, rr: int) -> int:
+	return mini(6, maxi(own, rr / 7) + rr / 50 + rr / 12)
+
+
 ## the glass animals: any of them, anywhere, now and then, never in the way of other glass or upside down
 func _beasts(a: float, b: float) -> void:
 	if mode != "endless" and mode != "calm":
@@ -1306,12 +1310,17 @@ func _beasts(a: float, b: float) -> void:
 				continue
 			var kinds: Array = Obstacles.ANIMALS if section_at(d) != "sky" else Obstacles.ANIMAL_SKY
 			var hard := _room_of(d) if mode == "endless" else 1
-			Obstacles.animal(self, kinds[beast_rng.randi() % kinds.size()], d, hard)
+			var kind: String = kinds[beast_rng.randi() % kinds.size()]
+			# now and then, far into a run, a monster instead (on the ground, not out in the open sky)
+			if mode == "endless" and d >= MONSTER_FROM and section_at(d) != "sky" and beast_rng.randf() < 0.28:
+				kind = "monster"
+			Obstacles.animal(self, kind, d, hard)
 			break
 
 
 func _beast_ok(d: float) -> bool:
-	if d < 60.0 or d < dist + 100.0:
+	# no animal until you have come a good way: the first stretch is plain glass, then they start
+	if d < (BEAST_FROM if mode == "endless" else BEAST_FROM_CALM) or d < dist + 100.0:
 		return false
 	if section_at(d - 6.0) != section_at(d + 6.0):
 		return false
@@ -1957,13 +1966,8 @@ func _crash(hit: Array, g: GGate) -> void:
 	vibe(90)
 
 
-func _checkpoint(g: GGate) -> void:
+func _checkpoint(_g: GGate) -> void:
 	look_fast_until = t + 3.5
-	var r := _room_of(g.d) + 1
-	if r > cp_room:
-		cp_room = r
-		save.cp = r
-		_save()
 	# in the endless run the door bursting says it (see _door_burst)
 	if mode != "endless":
 		hud.show_toast("CHECKPOINT", Hud.ACCENT, 0.8)
@@ -2694,7 +2698,7 @@ var frame_mat: StandardMaterial3D
 ## (if it slides), or an axle and a strut (if it turns); glass that falls from the sky only has its frame
 func mount(n0: int, type: String) -> void:
 	var falling := type in ["drop", "fall_blocks", "tile_rain", "crystals", "crusher", "conveyor", "pistons"]
-	var beast := type in Obstacles.ANIMALS
+	var beast := type in Obstacles.ANIMALS or type == Obstacles.MONSTER
 	for gi in range(n0, gates.size()):
 		var g: GGate = gates[gi]
 		var sec := section_at(g.d)
@@ -3846,13 +3850,13 @@ func _ball_tests() -> void:
 	_sim(1.5)
 	_report("two panes 0.6 m apart", broken == 1 and hit_calls == 1, "broken=%d hits=%d ball_z=%.1f" % [broken, hit_calls, -b.node.position.z])
 	# 3. layers and frosted, as the game builds them
-	for ty in ["layers", "frosted", "chessboard", "blocks", "collapse", "tube", "scissors", "honeycomb", "arches", "diamonds", "crystals", "bubbles", "star", "crusher", "gears", "conveyor", "ferris", "pistons", "wolf", "bull", "deer", "bird", "fish"]:
+	for ty in ["layers", "frosted", "chessboard", "blocks", "collapse", "tube", "scissors", "honeycomb", "arches", "diamonds", "crystals", "bubbles", "star", "crusher", "gears", "conveyor", "ferris", "pistons", "wolf", "bull", "deer", "bird", "fish", "monster"]:
 		_test_room()
 		Obstacles.build(self, ty, 12.0, 3)
 		_move_gates()
 		b = _fire_at(eye + Vector3(0, 0, -12.0))
 		_sim(1.8)
-		var linked: bool = ty in ["blocks", "collapse", "star", "crusher", "gears", "ferris"] or ty in Obstacles.ANIMALS
+		var linked: bool = ty in ["blocks", "collapse", "star", "crusher", "gears", "ferris"] or ty in Obstacles.ANIMALS or ty == Obstacles.MONSTER
 		_report("built: " + ty, hit_calls <= 1 and (linked or broken <= 1), "broken=%d hits=%d" % [broken, hit_calls])
 	# 3b. an animal comes at you: far beyond its spot while you are far off, right on it when you get there
 	_test_room()
@@ -3880,6 +3884,70 @@ func _ball_tests() -> void:
 	b = _fire_at(hp.node.global_position)
 	_sim(1.0)
 	_report("animal head breaks it all", broken >= 3, "broken=%d hits=%d" % [broken, hit_calls])
+	# 3e. legs: one hit to a leg only makes it stumble; the third hit to its legs brings it down, and it breaks
+	for ty in ["wolf", "monster"]:
+		_test_room()
+		Obstacles.build(self, ty, 60.0, 3)
+		var lg: GGate = gates[gates.size() - 1]
+		dist = 12.0    # far off: a monster that is going to vanish does so nearer than 44 m
+		t = 2.0
+		_move_gates()
+		var leg_ps := []
+		for q: GPane in lg.panes:
+			if q.on_break.is_valid() and q.node.global_position.y < 1.6:
+				leg_ps.append(q)
+		var total := lg.panes.size()
+		var b0 := balls
+		break_pane(leg_ps[0], Vector2.ZERO, Vector3(0, 0, -1))
+		_sim(1.5)
+		var alive1 := 0
+		for q: GPane in lg.panes:
+			if q.alive:
+				alive1 += 1
+		_report("%s: one leg hit, it stumbles but stays up" % ty, alive1 == total - 1, "alive=%d of %d" % [alive1, total])
+		break_pane(leg_ps[1], Vector2.ZERO, Vector3(0, 0, -1))
+		_sim(1.5)
+		break_pane(leg_ps[2], Vector2.ZERO, Vector3(0, 0, -1))
+		_sim(3.5)
+		var alive3 := 0
+		for q: GPane in lg.panes:
+			if q.alive:
+				alive3 += 1
+		_report("%s: three leg hits bring it down" % ty, alive3 == 0 and balls > b0, "alive=%d balls %+d" % [alive3, balls - b0])
+	# 3f. a monster is only sometimes there: some vanish on their own before they reach you, some stay to be hit
+	var vanished := 0
+	var stayed := 0
+	for k in 24:
+		_test_room()
+		Obstacles.build(self, "monster", 80.0, 3)
+		var mg: GGate = gates[gates.size() - 1]
+		dist = 80.0 - 12.0
+		t = 2.0
+		_move_gates()
+		var any_alive := false
+		for q: GPane in mg.panes:
+			any_alive = any_alive or q.alive
+		if any_alive:
+			stayed += 1
+		else:
+			vanished += 1
+	_report("monster: sometimes it vanishes, sometimes it stays", vanished > 0 and stayed > 0, "vanished=%d stayed=%d of 24" % [vanished, stayed])
+	# 3g. no animal before the first stretch is run; and the glass only gets harder, room after room
+	_test_room()
+	mode = "endless"
+	var early := false
+	for dd in [60.0, 150.0, 300.0, BEAST_FROM - 1.0]:
+		early = early or _beast_ok(dd)
+	_report("no animal before %d m" % int(BEAST_FROM), not early, "")
+	var climbs := true
+	for rr in range(1, 150):
+		climbs = climbs and _hardness(0, rr) >= _hardness(0, rr - 1)
+	var floor_ok := true
+	for rr in 50:
+		for e in Rooms.entries(rr):
+			if e[1] != "jars" and e[1] != "boss":
+				floor_ok = floor_ok and _hardness(int(e[2]), rr) >= mini(6, rr / 7)
+	_report("glass never gets easier", climbs and floor_ok, "")
 	# 3d. upside down: a ball falls up to the roof and lies there, not out through it
 	_test_room()
 	flip_k = 1.0

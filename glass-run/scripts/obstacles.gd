@@ -38,7 +38,7 @@ static func full(x0 := -W, x1 := W) -> PackedVector2Array:
 
 ## every obstacle, and then what holds its glass up (frames, rails, posts, axles)
 static func build(G, type: String, d: float, r: int) -> void:
-	if type in ANIMALS:
+	if type in ANIMALS or type == MONSTER:
 		animal(G, type, d, r)
 		return
 	var n0: int = G.gates.size()
@@ -765,8 +765,15 @@ static func _machine_box(G, g: GGate, at: Vector3, size: Vector3) -> void:
 
 # ---------- animals of glass, running at you ----------
 const ANIMALS := ["wolf", "bull", "deer", "bird", "fish"]
-const ANIMAL_NAMES := {"wolf": "WOLF", "bull": "BULL", "deer": "STAG", "bird": "HAWK", "fish": "LEAPING FISH"}
+const ANIMAL_NAMES := {"wolf": "WOLF", "bull": "BULL", "deer": "STAG", "bird": "HAWK", "fish": "LEAPING FISH", "monster": "MONSTER"}
 const ANIMAL_SKY := ["bird", "fish"]
+# the monster is not one of the animals that come by turns: the game sends it now and then, far into a run
+const MONSTER := "monster"
+# the animals with legs: a leg shot off makes one stumble, and three hits to the legs bring it down
+const LEGGED := ["wolf", "bull", "deer", "monster"]
+const LEG_NAMES := ["fl", "fr", "hl", "hr"]
+# the chance that a hit to a leg brings the animal down at once: the first hit, the second, and the third always
+const FALL_CHANCE := [0.0, 0.15, 0.5, 1.0]
 
 
 ## a glass animal running at you, made of many small pieces of glass on a skeleton that moves the way an
@@ -837,6 +844,27 @@ static func animal(G, kind: String, d: float, r: int) -> void:
 				parts.append([_bar(base.lerp(tip, 0.5), base.lerp(tip, 0.5) + Vector2(sd * 0.42, 0.1), 0.035), "beast", "f", 0.04, "head", false])
 			bones["tail"] = ["root", Vector3(0, 1.75, 1.6), Vector3.FORWARD, "tail", 0.0, 0.3]
 			parts.append([Glass.ngon(7, 0.13, Vector2(0, 1.85)), "eye", "f", 1.65, "tail", false])
+		"monster":
+			# a great violet beast, head and shoulders above the others, with horns, fangs and a spiked back
+			A = {"run": 0.45, "gait": 5.5, "weave": 0.5, "hop": 0.12, "pitch": 0.04, "style": "trot"}
+			_quadruped(bones, parts, {"w": 1.45, "chest": [1.2, 3.3], "len": 3.0, "fx": 0.85, "hx": 1.0, "hip": 1.5, "knee": 0.8, "lw": 0.2, "lean": "heavy", "k1": "monster", "k2": "monster_hard"})
+			head = parts.size()
+			bones["head"] = ["root", Vector3(0, 3.0, 0.1), Vector3.RIGHT, "head", 0.0, 0.07]
+			parts.append([PackedVector2Array([Vector2(-1.05, 3.0), Vector2(-0.6, 2.55), Vector2(0.6, 2.55), Vector2(1.05, 3.0), Vector2(0.95, 3.85), Vector2(-0.95, 3.85)]), "monster_hard", "f", 0.0, "head", true])
+			# the jaw and its fangs
+			parts.append([PackedVector2Array([Vector2(-0.7, 2.35), Vector2(0.7, 2.35), Vector2(0.55, 2.75), Vector2(-0.55, 2.75)]), "monster", "f", -0.3, "head", false, true])
+			for sd in [-1.0, 1.0]:
+				parts.append([_tri(Vector2(sd * 0.5, 2.4), Vector2(sd * 0.22, 2.4), Vector2(sd * 0.36, 1.8)), "monster", "f", -0.34, "head", false, true])
+				parts.append([Glass.ngon(6, 0.14, Vector2(sd * 0.42, 3.35)), "eye", "f", -0.04, "head", false, true])
+				# two horns on each side
+				parts.append([_tri(Vector2(sd * 0.75, 3.7), Vector2(sd * 0.4, 3.8), Vector2(sd * 1.2, 4.75)), "monster", "f", 0.08, "head", false])
+				parts.append([_tri(Vector2(sd * 1.0, 3.3), Vector2(sd * 1.05, 3.75), Vector2(sd * 1.8, 3.95)), "monster", "f", 0.1, "head", false])
+			# the shoulders and the spikes along the back
+			parts.append([PackedVector2Array([Vector2(-1.55, 3.0), Vector2(1.55, 3.0), Vector2(1.25, 3.55), Vector2(-1.25, 3.55)]), "monster_hard", "f", 0.45, "root", false])
+			for sx in [-0.95, -0.32, 0.32, 0.95]:
+				parts.append([_tri(Vector2(sx - 0.25, 3.5), Vector2(sx + 0.25, 3.5), Vector2(sx, 4.25)), "monster", "f", 0.6, "root", false])
+			bones["tail"] = ["root", Vector3(0, 2.9, 3.2), Vector3.FORWARD, "tail", 0.0, 0.5]
+			parts.append([PackedVector2Array([Vector2(-0.1, 2.0), Vector2(0.1, 2.0), Vector2(0.3, 3.2), Vector2(0.0, 3.6), Vector2(-0.3, 3.2)]), "monster", "f", 3.3, "tail", false])
 		"bird":
 			A = {"run": 0.75, "gait": 7.0, "weave": 0.9, "hop": 0.0, "pitch": 0.0, "style": "fly"}
 			bones["root"] = ["", Vector3(0, EYE, 0.3), Vector3.RIGHT, "root", 0.0, 0.0]
@@ -893,7 +921,9 @@ static func animal(G, kind: String, d: float, r: int) -> void:
 		p.node.mesh = Glass.mosaic_mesh(p.poly, e[1], 0.16 if e[1] != "eye" else 0.06)
 		built.append(p)
 	# the head and the face (snout, nose, eyes, beak): a hit on any of them breaks the whole animal, once
+	# (the monster's head takes two balls, and brings six balls back)
 	var down := [false]
+	var bonus := 6 if kind == MONSTER else 3
 	for i in built.size():
 		if i != head and not (parts[i].size() > 6 and parts[i][6]):
 			continue
@@ -902,7 +932,19 @@ static func animal(G, kind: String, d: float, r: int) -> void:
 			if down[0]:
 				return
 			down[0] = true
-			G.chain_break(built.filter(func(q): return q != hp), "%s DOWN  +3" % ANIMAL_NAMES[kind], 3)
+			G.chain_break(built.filter(func(q): return q != hp), "%s DOWN  +%d" % [ANIMAL_NAMES[kind], bonus], bonus)
+	# the legs: shoot one and the animal stumbles; on the third hit to its legs (sooner, now and then) it falls
+	var st := {"legs": 0, "hit_t": -99.0, "side": 1.0, "fall_t": -1.0}
+	if kind in LEGGED:
+		for i in built.size():
+			var bn: String = parts[i][4]
+			if bn.length() == 3 and bn.substr(0, 2) in LEG_NAMES and bn[2] in ["u", "l"]:
+				var leg: String = bn.substr(0, 2)
+				built[i].on_break = func(): _leg_hit(G, st, leg, built, down, kind, bonus)
+	# a monster may be only half there: some of them fade out on their own before they reach you
+	var ghost: bool = kind == MONSTER and G.beast_rng.randf() < 0.5
+	var gone_at: float = G.beast_rng.randf_range(22.0, 44.0)
+	var gone := [false]
 	# moving it all: the skeleton is posed once a frame, and each piece of glass follows its bone
 	var lane0 := randf_range(-1.6, 1.6)
 	var ph := randf() * TAU
@@ -916,8 +958,16 @@ static func animal(G, kind: String, d: float, r: int) -> void:
 			if pose.t != t or pose.ahead != ahead:
 				pose.t = t
 				pose.ahead = ahead
-				pose.xf = _pose(G, kind, A, bones, d, t, ahead, lane0, ph)
+				pose.xf = _pose(G, kind, A, bones, d, t, ahead, lane0, ph, st)
 			pp.node.transform = pose.xf[bone] * pp.base
+			if ghost and not gone[0]:
+				if ahead < gone_at:
+					gone[0] = true
+					down[0] = true
+					_vanish(G, built, head)
+					return
+				# it flickers for a few metres before it goes
+				pp.node.visible = ahead > gone_at + 14.0 or int(t * 15.0) % 3 != 0
 			# it runs at you: what breaks off it flies on at you
 			pp.vel = Vector3(0, 0, A.run * G.speed)
 			if is_head and not warned[0] and ahead < 70.0 and ahead > 20.0:
@@ -926,20 +976,67 @@ static func animal(G, kind: String, d: float, r: int) -> void:
 	G.mount(G.gates.find(g), kind)
 
 
+## a hit to a leg: the animal staggers; when its legs have taken enough it falls (and goes down in glass)
+static func _leg_hit(G, st: Dictionary, leg: String, built: Array, down: Array, kind: String, bonus: int) -> void:
+	if down[0] or st.fall_t >= 0.0:
+		return
+	st.legs += 1
+	st.hit_t = G.t
+	st.side = -1.0 if leg.ends_with("l") else 1.0
+	G.sfx.play("heavy", -3.0, randf_range(0.7, 0.85))
+	if randf() >= FALL_CHANCE[mini(st.legs, 3)]:
+		return
+	# down it goes: harmless from here on, and in a moment it breaks
+	st.fall_t = G.t
+	G.sfx.play("heavy", 0.0, 0.55)
+	G.shake = maxf(G.shake, 0.5)
+	for p: GPane in built:
+		p.blocks = false
+	var wait := [0.0]
+	G.anims.append(func(dt: float) -> bool:
+		wait[0] += dt
+		if wait[0] < 0.9:
+			return true
+		if not down[0]:
+			down[0] = true
+			G.chain_break(built.filter(func(q): return q.alive), "%s FELL  +%d" % [ANIMAL_NAMES[kind], bonus], bonus)
+		return false)
+
+
+## a monster that was never quite there: it is gone in a flash of light, nothing left to break
+static func _vanish(G, built: Array, head: int) -> void:
+	var at := Vector3.ZERO
+	var hp: GPane = built[head]
+	if is_instance_valid(hp.node):
+		at = hp.node.global_position
+	for p: GPane in built:
+		if not p.alive:
+			continue
+		p.alive = false
+		p.blocks = false
+		if is_instance_valid(p.node):
+			p.node.queue_free()
+	G.fx.flash(at, Color("d9a8ff"), 4.0)
+	G.fx.spark(at, Color("d9a8ff"), 48, 1.6)
+	G.sfx.play("ring", -2.0, 0.6)
+
+
 ## a four-legged body: the chest you see head on, the back seen from above, the flanks from the side,
 ## and four legs of two parts each (a thigh on the hip, a shin on the knee, a paw)
 static func _quadruped(bones: Dictionary, parts: Array, Q: Dictionary) -> void:
+	var k1: String = Q.get("k1", "beast")
+	var k2: String = Q.get("k2", "beast_hard")
 	var w: float = Q.w
 	var y0: float = Q.chest[0]
 	var y1: float = Q.chest[1]
 	var ln: float = Q.len
-	parts.append([PackedVector2Array([Vector2(-w, y0 + 0.1), Vector2(-w * 0.6, y0), Vector2(w * 0.6, y0), Vector2(w, y0 + 0.1), Vector2(w, y1 - 0.1), Vector2(w * 0.7, y1), Vector2(-w * 0.7, y1), Vector2(-w, y1 - 0.1)]), "beast_hard", "f", 0.35, "root", true])
+	parts.append([PackedVector2Array([Vector2(-w, y0 + 0.1), Vector2(-w * 0.6, y0), Vector2(w * 0.6, y0), Vector2(w, y0 + 0.1), Vector2(w, y1 - 0.1), Vector2(w * 0.7, y1), Vector2(-w * 0.7, y1), Vector2(-w, y1 - 0.1)]), k2, "f", 0.35, "root", true])
 	# the back, from the shoulders to the haunches
-	parts.append([PackedVector2Array([Vector2(-w * 0.8, 0.0), Vector2(w * 0.8, 0.0), Vector2(w * 0.9, ln * 0.7), Vector2(w * 0.6, ln), Vector2(-w * 0.6, ln), Vector2(-w * 0.9, ln * 0.7)]), "beast", "top", Vector3(0, y1 - 0.02, 0.4), "root", false])
+	parts.append([PackedVector2Array([Vector2(-w * 0.8, 0.0), Vector2(w * 0.8, 0.0), Vector2(w * 0.9, ln * 0.7), Vector2(w * 0.6, ln), Vector2(-w * 0.6, ln), Vector2(-w * 0.9, ln * 0.7)]), k1, "top", Vector3(0, y1 - 0.02, 0.4), "root", false])
 	for sd in [-1.0, 1.0]:
 		# a flank: deep at the chest, tucked up at the belly, round at the haunch
 		var tuck := 0.18 if Q.lean == "slim" else 0.05
-		parts.append([PackedVector2Array([Vector2(0.0, y0), Vector2(ln, y0 + tuck), Vector2(ln, y1 - 0.05), Vector2(ln * 0.5, y1), Vector2(0.0, y1 - 0.02)]), "beast", "side", Vector3(sd * w * 0.92, 0.0, 0.4), "root", false])
+		parts.append([PackedVector2Array([Vector2(0.0, y0), Vector2(ln, y0 + tuck), Vector2(ln, y1 - 0.05), Vector2(ln * 0.5, y1), Vector2(0.0, y1 - 0.02)]), k1, "side", Vector3(sd * w * 0.92, 0.0, 0.4), "root", false])
 	var hip: float = Q.hip
 	var knee: float = Q.knee
 	var lw: float = Q.lw
@@ -951,9 +1048,9 @@ static func _quadruped(bones: Dictionary, parts: Array, Q: Dictionary) -> void:
 		var z: float = L[2]
 		bones[nm + "u"] = ["root", Vector3(x, hip, z), Vector3.RIGHT, "leg_up", 0.0, 0.5]
 		bones[nm + "l"] = [nm + "u", Vector3(x, knee, z), Vector3.RIGHT, "leg_lo", 0.0, 0.8 if nm.begins_with("f") else -0.6]
-		parts.append([Glass.rect(x - lw, x + lw, knee - 0.04, hip + 0.08), "beast", "f", z, nm + "u", false])
-		parts.append([Glass.rect(x - lw * 0.75, x + lw * 0.75, 0.13, knee + 0.02), "beast", "f", z, nm + "l", false])
-		parts.append([Glass.rect(x - lw * 1.15, x + lw * 1.15, 0.05, 0.15), "beast_hard", "f", z - 0.04, nm + "l", false])
+		parts.append([Glass.rect(x - lw, x + lw, knee - 0.04, hip + 0.08), k1, "f", z, nm + "u", false])
+		parts.append([Glass.rect(x - lw * 0.75, x + lw * 0.75, 0.13, knee + 0.02), k1, "f", z, nm + "l", false])
+		parts.append([Glass.rect(x - lw * 1.15, x + lw * 1.15, 0.05, 0.15), k2, "f", z - 0.04, nm + "l", false])
 
 
 ## when each leg of a gait comes down (0..1 of a stride)
@@ -966,7 +1063,7 @@ const GAITS := {
 
 ## where every bone of the animal is now: the whole body (running at you, bobbing, pitching, leaning into
 ## its turns), then each bone turned about its joint on top of its parent
-static func _pose(_G, _kind: String, A: Dictionary, bones: Dictionary, d: float, t: float, ahead: float, lane0: float, ph: float) -> Dictionary:
+static func _pose(_G, _kind: String, A: Dictionary, bones: Dictionary, d: float, t: float, ahead: float, lane0: float, ph: float, st: Dictionary) -> Dictionary:
 	var phi: float = t * A.gait + ph
 	var home := clampf(ahead / 30.0, 0.0, 1.0)
 	var lx := func(tt: float) -> float: return lane0 * home + sin(tt * 1.3 + ph) * A.weave * home + sin(tt * 2.0 + ph) * 0.12
@@ -1003,6 +1100,22 @@ static func _pose(_G, _kind: String, A: Dictionary, bones: Dictionary, d: float,
 			mirror = dir
 			spin = cos(f * PI) * 0.5 * dir
 			roll = 0.0
+	# legs shot off: it limps (sinks and sways on every step), and a fresh hit makes it stagger
+	var legs: int = st.legs
+	if legs > 0:
+		var stag := exp(-(t - st.hit_t) * 2.5)
+		y -= 0.1 * legs
+		roll += sin(phi) * 0.06 * legs + st.side * stag * 0.4
+		pitch += stag * 0.22
+		x += st.side * stag * 0.45
+		z *= 1.0 - 0.1 * legs
+	# and down: over on its side, sinking, the legs still
+	if st.fall_t >= 0.0:
+		var k := clampf((t - st.fall_t) / 0.55, 0.0, 1.0)
+		k = k * k * (3.0 - 2.0 * k)
+		roll += st.side * 1.45 * k
+		pitch += 0.12 * k
+		y -= 0.25 * k
 	var rb: Array = bones["root"]
 	var rp: Vector3 = rb[1]
 	var piv := Vector3(rp.x, rp.y, -(d + rp.z))
