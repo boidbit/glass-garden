@@ -5,7 +5,6 @@ extends CanvasLayer
 signal play_mode(mode: String)
 signal resume_pressed
 signal restart_pressed
-signal continue_pressed
 signal menu_pressed
 signal pause_pressed
 signal setting_changed(key: String, value: Variant)
@@ -48,7 +47,6 @@ var over_panel: Control
 var over_title: Label
 var over_big: Label
 var over_sub: Label
-var cont_btn: Button
 var done_panel: Control
 var done_stars: Array[Label] = []
 var done_rows: Label
@@ -324,8 +322,8 @@ func _build_hud() -> void:
 	multi_label = _label("×2", f800, 34, ACCENT)
 	multi_label.visible = false
 	row.add_child(multi_label)
-	dist_label = _label("0 m", f600, 22, Color(1, 1, 1, 0.8), 6)
-	dist_label.visible = false
+	# how far you have come, always on the screen under the ball count
+	dist_label = _label("0 m", f800, 34, Color(1, 1, 1, 0.9), 8)
 	dist_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	top.add_child(dist_label)
 	# the score and the colour combo, top right
@@ -385,6 +383,7 @@ func shorts(show_balls: bool) -> void:
 	_shorts = true
 	for c in hud.get_children():
 		c.visible = show_balls and c == top_box
+	dist_label.visible = false
 	ball_label.add_theme_font_size_override("font_size", 96)
 	icon.custom_minimum_size = Vector2(72, 72)
 	top_box.offset_top = 250
@@ -425,7 +424,7 @@ func set_power(kind: String, frac: float, col: Color) -> void:
 
 
 func set_dist(d: float, progress: float) -> void:
-	dist_label.text = "%d m" % int(d)
+	dist_label.text = _km(int(d))
 	prog_fill.size = Vector2(prog_fill.get_parent().size.x * clampf(progress, 0.0, 1.0), 6)
 
 
@@ -727,9 +726,6 @@ func _fade_in(c: Control) -> void:
 # ---------- the home screen ----------
 var best_label: Label
 var play_btn: IconButton
-var start_panel: Control
-var start_cp_btn: Button
-var start_cp_info: Label
 signal start_from(room: int)
 
 
@@ -790,51 +786,12 @@ func _build_menu() -> Control:
 	var tw := create_tween().set_loops()
 	tw.tween_property(play_btn, "scale", Vector2(1.05, 1.05), 1.1).set_trans(Tween.TRANS_SINE)
 	tw.tween_property(play_btn, "scale", Vector2.ONE, 1.1).set_trans(Tween.TRANS_SINE)
-	start_panel = _build_start()
 	return c
 
 
+## the big button always starts from the beginning: a run that is lost is lost, there is no last spot to go back to
 func _on_play() -> void:
-	if int(opts.get("cp", 0)) > 0:
-		menu.visible = false
-		start_cp_info.text = "ROOM %d  ·  %.1f KM" % [int(opts.cp) + 1, int(opts.cp) * 0.2]
-		_fade_in(start_panel)
-	else:
-		start_from.emit(0)
-
-
-## where to start: the beginning, or the last door you reached
-func _build_start() -> Control:
-	var c := _card()
-	var box: VBoxContainer = c[1]
-	box.custom_minimum_size = Vector2(560, 0)
-	var t := _label("START FROM", f800, 26, Color(1, 1, 1, 0.7))
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(t)
-	_gap(box, 4)
-	var b0 := _button("The beginning", false, 460)
-	b0.custom_minimum_size = Vector2(460, 84)
-	b0.pressed.connect(func():
-		c[0].visible = false
-		start_from.emit(0))
-	box.add_child(b0)
-	start_cp_btn = _button("Last checkpoint", true, 460)
-	start_cp_btn.custom_minimum_size = Vector2(460, 84)
-	start_cp_btn.pressed.connect(func():
-		c[0].visible = false
-		start_from.emit(int(opts.get("cp", 0))))
-	box.add_child(start_cp_btn)
-	start_cp_info = _label("", f800, 18, ACCENT)
-	start_cp_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(start_cp_info)
-	_gap(box, 4)
-	var back := IconButton.new("close", 64.0)
-	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	back.pressed.connect(func():
-		c[0].visible = false
-		_fade_in(menu))
-	box.add_child(back)
-	return c[0]
+	start_from.emit(0)
 
 
 func _build_levels() -> Control:
@@ -944,10 +901,6 @@ func back() -> bool:
 	if settings and settings.visible:
 		_close_settings()
 		return true
-	if start_panel and start_panel.visible:
-		start_panel.visible = false
-		_fade_in(menu)
-		return true
 	return false
 
 
@@ -1052,11 +1005,6 @@ func _build_over() -> Control:
 		["home", 96.0, false, func(): menu_pressed.emit()],
 		["retry", 140.0, true, func(): restart_pressed.emit()],
 	])
-	_gap(col, 18)
-	cont_btn = _button("Continue from checkpoint", false, 460)
-	cont_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	cont_btn.pressed.connect(func(): continue_pressed.emit())
-	col.add_child(cont_btn)
 	return c[0]
 
 
@@ -1095,7 +1043,7 @@ func _build_done() -> Control:
 
 # ---------- switching screens ----------
 func _hide_all() -> void:
-	for sc in [menu, levels, settings, pause_panel, over_panel, done_panel, start_panel]:
+	for sc in [menu, levels, settings, pause_panel, over_panel, done_panel]:
 		if sc:
 			sc.visible = false
 	hud.visible = false
@@ -1147,14 +1095,12 @@ func show_pause(mode: String) -> void:
 	_fade_in(pause_panel)
 
 
-func show_over_endless(d: int, best: int, cp: int, new_best: bool, score: int) -> void:
+func show_over_endless(d: int, best: int, new_best: bool, _score: int) -> void:
 	_hide_all()
 	over_title.text = "RUN OVER"
 	over_big.text = _km(d)
 	over_badge.visible = new_best
 	over_sub.text = ("BEST  " + _km(best).to_upper()) if not new_best else ""
-	cont_btn.visible = cp > 0
-	cont_btn.text = "Continue from room %d" % (cp / 200 + 1)
 	_fade_in(over_panel)
 
 
@@ -1164,7 +1110,6 @@ func show_over_level(d: int, total: int, score: int) -> void:
 	over_big.text = "%d%%" % int(100.0 * d / maxf(1.0, total))
 	over_badge.visible = false
 	over_sub.text = "OF THE WAY THROUGH"
-	cont_btn.visible = false
 	_fade_in(over_panel)
 
 

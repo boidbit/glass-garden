@@ -6,9 +6,16 @@ The game is played upright, in portrait, with one thumb (720×1280 base; on a ta
 
 ## Modes
 
-- **Endless is the game** — no levels: the big button starts the endless run (from the beginning, or from the last door you reached). It never ends, and it gets harder all the way: faster room after room, thicker and busier glass, one more piece of glass in the long gaps of a room more and more often from the fourth room on, and running into glass costs more (8 balls at first, up to 14). Off the way, where you can see out, strange things turn slowly in the air, more often and stranger the further you go: a great ring, a twisted tower, cubes coming apart, stairs to nowhere, a tower hanging upside down from the sky, a ringed orb, a burst of glass blades, a broken bridge floating in pieces. (The made-by-hand Level 1, First Light, is still in the code but not on the menu.)
+- **Endless is the game** — no levels: the big button starts the endless run, always from the beginning: when a run is lost it is lost, there is no last spot to go back to (the best distance is all that is kept). It never ends, and it gets harder all the way, in order, simple glass first and never easier than before: faster room after room, thicker and busier glass, one more piece of glass in the long gaps of a room more and more often from the fourth room on, and running into glass costs more (8 balls at first, up to 14). Off the way, where you can see out, strange things turn slowly in the air, more often and stranger the further you go: a great ring, a twisted tower, cubes coming apart, stairs to nowhere, a tower hanging upside down from the sky, a ringed orb, a burst of glass blades, a broken bridge floating in pieces. (The made-by-hand Level 1, First Light, is still in the code but not on the menu.)
 - **Endless** — 50 rooms made by hand, 200 m each; a checkpoint door comes every three rooms (600 m, a minute or more), and through each door is a new world: a neon city at night, glass towers over the ocean, a night of aurora lights, a solar city in the dunes and caves of ice, each with its own music. None of them is a real place. Breaking the door is a moment of its own: time slows, the light flares, you are pushed through, and you get ten balls. Every tenth room ends with a great wheel of glass. No room comes twice in a run; after all 50 (10 km) they come again as a remix, faster and the other way round. The rooms are written in `tools/rooms.py`, which checks them and writes `scripts/rooms.gd`.
 - **Calm** — slower, with no penalties and unlimited marbles.
+
+## Distance, animals and the monster
+
+- **Distance:** how far you have come (`740 m`, then `1.33 km`) is always shown under the ball count.
+- **Animals** (wolf, bull, stag, hawk, leaping fish) come only after the first 500 m (300 m in Zen); the start of a run is plain glass, simple first.
+- **Legs:** shoot a leg of a wolf, bull, stag or monster and it stumbles and limps. The first hit to its legs never brings it down, the second sometimes does, and on the third hit it always falls over (harmless from then on) and breaks, for the same balls as a head shot. The head still breaks the whole animal at once.
+- **The monster:** a great violet glass beast, from 900 m, now and then in place of an animal (not in the open sky). Its head takes two balls and brings six back. Half of them are only half there: they flicker and vanish on their own before they reach you, so some of your balls are wasted on them.
 
 ## The way
 

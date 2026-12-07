@@ -26,6 +26,9 @@ const KINDS := {
 	# the eyes of the animals: small, bright, glowing
 	"eye": {"t": 0.06, "hp": 1, "face": Color(1.0, 0.86, 0.4, 0.95), "side": Color(1.0, 0.7, 0.25, 1.0), "rim": Color(1.0, 0.95, 0.7, 1.0), "rim_w": 0.03, "pieces": 4},
 	"beast_hard": {"t": 0.3, "hp": 2, "face": Color(0.45, 0.82, 0.95, 0.62), "side": Color(0.28, 0.7, 0.88, 0.96), "rim": Color(0.7, 1.0, 1.0, 0.95), "rim_w": 0.09, "pieces": 16},
+	# the monster: the same bright glass in violet, its head and armour twice as hard
+	"monster": {"t": 0.14, "hp": 1, "face": Color(0.86, 0.55, 1.0, 0.58), "side": Color(0.68, 0.34, 0.95, 0.95), "rim": Color(0.96, 0.78, 1.0, 0.95), "rim_w": 0.08, "pieces": 18},
+	"monster_hard": {"t": 0.34, "hp": 2, "face": Color(0.75, 0.45, 0.96, 0.64), "side": Color(0.55, 0.26, 0.85, 0.96), "rim": Color(0.92, 0.72, 1.0, 0.95), "rim_w": 0.1, "pieces": 16},
 	"blast": {"t": 0.12, "hp": 1, "face": Color(0.95, 0.55, 0.3, 0.45), "side": Color(0.85, 0.38, 0.18, 0.95), "rim": Color(1.0, 0.7, 0.4, 0.9), "rim_w": 0.06, "pieces": 12},
 }
 
@@ -415,7 +418,7 @@ static func slab_mesh(poly: PackedVector2Array, kind: String, rim_scale := 1.0, 
 
 
 # kinds of glass whose edges glow in their own colour
-const GLOW_RIM := ["blast", "beast", "beast_hard", "eye"]
+const GLOW_RIM := ["blast", "beast", "beast_hard", "monster", "monster_hard", "eye"]
 
 
 ## a pane made of many small pieces of glass, set close like a mosaic, each a little different in shade
