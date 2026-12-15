@@ -772,9 +772,9 @@ const MONSTER := "monster"
 # the animals with legs: a leg shot off makes one stumble, and three hits to the legs bring it down
 const LEGGED := ["wolf", "bull", "deer", "monster"]
 const LEG_NAMES := ["fl", "fr", "hl", "hr"]
-# the chance that a hit to a leg brings the animal down, by how many leg hits it has had (index 0 is not used):
-# the first never does, the second sometimes, the third always
-const FALL_CHANCE := [0.0, 0.0, 0.4, 1.0]
+# no animal takes more than two balls: the head breaks it at once (the monster's head takes two), and any
+# two hits on it (a leg, the body, the head) bring it down
+const HITS_TO_FALL := 2
 
 
 ## a glass animal running at you, made of many small pieces of glass on a skeleton that moves the way an
@@ -939,13 +939,23 @@ static func animal(G, kind: String, d: float, r: int) -> void:
 			_felled(G, kind)
 			G.chain_break(built.filter(func(q): return q != hp), "%s DOWN  +%d" % [ANIMAL_NAMES[kind], bonus], bonus)
 	# the legs: shoot one and the animal stumbles; on the third hit to its legs (sooner, now and then) it falls
-	var st := {"legs": 0, "hit_t": -99.0, "side": 1.0, "fall_t": -1.0, "easy": easy}
+	var passby: bool = G.herd_passby
+	var st := {"legs": 0, "hits": 0, "hit_t": -99.0, "side": 1.0, "fall_t": -1.0, "passby": passby}
 	if kind in LEGGED:
 		for i in built.size():
 			var bn: String = parts[i][4]
 			if bn.length() == 3 and bn.substr(0, 2) in LEG_NAMES and bn[2] in ["u", "l"]:
 				var leg: String = bn.substr(0, 2)
-				built[i].on_break = func(): _leg_hit(G, st, leg, built, down, kind, bonus)
+				built[i].on_break = func(): _hit(G, st, leg, built, down, kind, bonus)
+	# every other piece counts too, and so does a hit that only cracks a piece: two hits and it is down
+	for i in built.size():
+		if not built[i].on_break.is_valid():
+			built[i].on_break = func(): _hit(G, st, "", built, down, kind, bonus)
+		built[i].on_hold = func(): _hit(G, st, "", built, down, kind, bonus)
+	# one that only runs past beside you (in a herd): it never turns into your way, so it cannot hurt you
+	if passby:
+		for p: GPane in built:
+			p.blocks = false
 	# a new player's first animal: the same glowing rings as a weak spot, on its front legs (shoot here)
 	if G.teach_legs:
 		for i in built.size():
@@ -956,7 +966,7 @@ static func animal(G, kind: String, d: float, r: int) -> void:
 	var gone_at: float = G.beast_rng.randf_range(22.0, 44.0)
 	var gone := [false]
 	# moving it all: the skeleton is posed once a frame, and each piece of glass follows its bone
-	var lane0 := randf_range(-1.6, 1.6)
+	var lane0 := randf_range(-1.6, 1.6) if not passby else (1.0 if randf() < 0.5 else -1.0) * randf_range(3.3, 3.8)
 	var ph := randf() * TAU
 	var warned := [false]
 	var pose := {"t": -1.0, "ahead": -1.0, "xf": {}}
@@ -980,26 +990,33 @@ static func animal(G, kind: String, d: float, r: int) -> void:
 				pp.node.visible = ahead > gone_at + 14.0 or int(t * 15.0) % 3 != 0
 			# it runs at you: what breaks off it flies on at you
 			pp.vel = Vector3(0, 0, A.run * G.speed)
-			if is_head and not warned[0] and ahead < 70.0 and ahead > 20.0:
+			if is_head and not passby and not warned[0] and ahead < 70.0 and ahead > 20.0:
 				warned[0] = true
 				G.animal_warn(ANIMAL_NAMES[kind])
 	G.mount(G.gates.find(g), kind)
 
 
-## a hit to a leg: the animal staggers; when its legs have taken enough it falls (and goes down in glass)
-static func _leg_hit(G, st: Dictionary, leg: String, built: Array, down: Array, kind: String, bonus: int) -> void:
+## a hit on an animal that does not break its head: a leg makes it stagger; the second hit of any kind brings
+## it down (an animal with legs falls and then goes down in glass, a bird or a fish goes at once)
+static func _hit(G, st: Dictionary, leg: String, built: Array, down: Array, kind: String, bonus: int) -> void:
 	if down[0] or st.fall_t >= 0.0:
 		return
-	st.legs += 1
-	st.hit_t = G.t
-	st.side = -1.0 if leg.ends_with("l") else 1.0
+	st.hits += 1
+	if leg != "":
+		st.legs += 1
+		st.hit_t = G.t
+		st.side = -1.0 if leg.ends_with("l") else 1.0
 	G.sfx.play("heavy", -3.0, randf_range(0.7, 0.85))
 	# you feel a leg go: a beat of stillness, a jolt, a buzz
 	G.hitstop_until = G._ms() + 55
 	G.shake = maxf(G.shake, 0.22)
 	G.vibe(18)
-	# (the run's first animal always falls on the second hit to its legs, so the legs pay off from the start)
-	if randf() >= FALL_CHANCE[mini(st.legs, 3)] and not (st.easy and st.legs >= 2):
+	if st.hits < HITS_TO_FALL:
+		return
+	if kind not in LEGGED:
+		down[0] = true
+		_felled(G, kind)
+		G.chain_break(built.filter(func(q): return q.alive), "%s DOWN  +%d" % [ANIMAL_NAMES[kind], bonus], bonus)
 		return
 	# down it goes: harmless from here on, and in a moment it breaks
 	st.fall_t = G.t
@@ -1106,7 +1123,8 @@ const GAITS := {
 ## its turns), then each bone turned about its joint on top of its parent
 static func _pose(_G, _kind: String, A: Dictionary, bones: Dictionary, d: float, t: float, ahead: float, lane0: float, ph: float, st: Dictionary) -> Dictionary:
 	var phi: float = t * A.gait + ph
-	var home := clampf(ahead / 30.0, 0.0, 1.0)
+	# in the last thirty metres it turns into your way; one in a herd that only runs past keeps to its side
+	var home := clampf(ahead / 30.0, 0.0, 1.0) if not st.get("passby", false) else 1.0
 	var lx := func(tt: float) -> float: return lane0 * home + sin(tt * 1.3 + ph) * A.weave * home + sin(tt * 2.0 + ph) * 0.12
 	var x: float = lx.call(t)
 	var vx: float = (lx.call(t + 0.05) - x) / 0.05

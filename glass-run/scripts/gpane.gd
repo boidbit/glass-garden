@@ -21,6 +21,7 @@ var shy := false               # the first hit makes it slide aside instead
 var splits := false            # breaks into two halves that slide apart
 var supports: Array = []       # panes that fall when this one breaks
 var on_break: Callable
+var on_hold: Callable          # a hit that cracks it but does not break it (an animal counts its hits)
 var falling := false
 var charge := -1.0             # >= 0: it charges up as you come; break it before it is full
 var prism := false             # a prism node (shoot it: the panes of its colour go)

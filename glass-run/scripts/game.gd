@@ -93,6 +93,13 @@ var beasts_made := 0          # animals sent so far this run: the first is alway
 var monster_made := false
 var monster_real := false     # set while the run's first monster is built: it never fades away
 var first_beast_d := -1.0     # where the endless run's first animal comes: the way is kept clear for 22 m before it
+# the herds: stretches of the way given over to animals, the room's own glass left out; some charge at you
+# and have to be broken, some only run past beside you (and bring balls if you break them anyway)
+const HERD_FIRST := 170.0     # where the first herd starts (about twenty seconds in)
+const HERD_EVERY := 700.0     # and then one every 700 m
+const HERD_LEN := 120.0
+var herd_seed := 0
+var herd_passby := false      # set while a herd animal that only runs past is built
 var opener := false           # set while the run's first animal is built: one ball to its head, two to its legs
 var teach_legs := false       # set while a new player's first animal is built: rings on its front legs
 var mood := -1
@@ -828,6 +835,7 @@ func _reset(m: String, from_room := 0) -> void:
 	next_beast = first_beast_d if first_beast_d >= 0.0 else dist + BEAST_FROM
 	beasts_made = 0
 	monster_made = false
+	herd_seed = beast_rng.randi()
 	_set_world(_world_at(dist), true)
 	_stream()
 	_place_camera(0.0)
@@ -1008,6 +1016,7 @@ func _stream() -> void:
 		_extras(d0, sec)
 		_spawn_in(d0, d0 + SEG)
 		_beasts(d0, d0 + SEG)
+		_herd(d0, d0 + SEG)
 		next_seg += 1
 	while segs.size() and segs[0].d + SEG < dist - 6.0:
 		segs[0].node.queue_free()
@@ -1232,6 +1241,8 @@ func _spawn_in(a: float, b: float) -> void:
 					continue
 				if first_beast_d >= 0.0 and d > first_beast_d - 22.0 and d < first_beast_d + 11.0:
 					continue
+				if (_herd_at(d) or _herd_at(d + 12.0)) and e[1] != "jars" and e[1] != "boss":
+					continue
 				seed(hash([rr % Rooms.COUNT, e[0], rmx]))
 				remix = rmx
 				var hard: int = _hardness(int(e[2]), rr)
@@ -1301,7 +1312,7 @@ func _more_glass(rr: int, a: float, b: float) -> void:
 		var gap := next_m - prev_m
 		var mid := prev_m + gap * 0.5
 		var dm := rr * ROOM_LEN + mid
-		if gap >= 34.0 and mid > 18.0 and dm >= a and dm < b and prev_kind != "boss" and next_kind != "boss":
+		if gap >= 34.0 and mid > 18.0 and dm >= a and dm < b and prev_kind != "boss" and next_kind != "boss" and not _herd_at(dm) and not _herd_at(dm + 15.0):
 			seed(hash([rr % Rooms.COUNT, int(mid), rmx, "more"]))
 			if randf() < minf(0.75, (rr - 2) * 0.09) and section_at(dm - 5.0) == section_at(dm + 5.0):
 				var mk: String = MORE_KINDS.pick_random()
@@ -1327,7 +1338,7 @@ func _beasts(a: float, b: float) -> void:
 		next_beast += beast_rng.randf_range(50.0, 100.0) if mode == "endless" else beast_rng.randf_range(140.0, 240.0)
 		for k in 16:
 			var d := d0 + k * 4.0
-			if not _beast_ok(d):
+			if not _beast_ok(d) or _herd_at(d - 15.0) or _herd_at(d + 25.0):
 				continue
 			var kinds: Array = Obstacles.ANIMALS if section_at(d) != "sky" else Obstacles.ANIMAL_SKY
 			var hard := _room_of(d) if mode == "endless" else 1
@@ -1354,6 +1365,85 @@ func _beasts(a: float, b: float) -> void:
 			teach_legs = false
 			beasts_made += 1
 			break
+
+
+func _herd_at(d: float) -> bool:
+	if mode != "endless" or d < HERD_FIRST:
+		return false
+	return fmod(d - HERD_FIRST, HERD_EVERY) < HERD_LEN
+
+
+## a herd: an animal every 12 to 17 m, any kind (birds too), now and then a monster; about four in ten only
+## run past beside you. The same herd for the same run (its own dice), whichever piece of the way builds it.
+func _herd(a: float, b: float) -> void:
+	if mode != "endless" or b < HERD_FIRST:
+		return
+	var k0 := int(floor((a - HERD_FIRST) / HERD_EVERY))
+	for k: int in [k0, k0 + 1]:
+		if k < 0:
+			continue
+		var zs: float = HERD_FIRST + k * HERD_EVERY
+		if zs + HERD_LEN < a or zs >= b:
+			continue
+		var hr := RandomNumberGenerator.new()
+		hr.seed = hash([herd_seed, k, "herd"])
+		var d: float = zs + 8.0
+		var n := 0
+		while d < zs + HERD_LEN:
+			var here := d
+			d += hr.randf_range(10.0, 15.0)
+			var ground := section_at(here) != "sky"
+			var kinds: Array = ["wolf", "bull", "deer", "bird", "bird", "fish"] if ground else ["bird", "bird", "fish"]
+			var kind: String = kinds[hr.randi() % kinds.size()]
+			if ground and here >= MONSTER_FROM and hr.randf() < 0.12:
+				kind = "monster"
+			# the first of a herd always comes at you, so you know what it is
+			var past := n > 0 and kind != "monster" and hr.randf() < 0.4
+			# now and then a second one runs past beside it, so the herd comes at you in twos
+			var twin: String = (["wolf", "deer", "bird", "bird"] if ground else ["bird", "fish"])[hr.randi() % (4 if ground else 2)]
+			var with_twin := n > 0 and hr.randf() < 0.35
+			n += 1
+			if here < a or here >= b:
+				continue
+			if not _herd_ok(here, past):
+				continue
+			herd_passby = past
+			Obstacles.animal(self, kind, here, _room_of(here))
+			herd_passby = false
+			if with_twin and _herd_ok(here + 5.0, true):
+				herd_passby = true
+				Obstacles.animal(self, twin, here + 5.0, _room_of(here))
+				herd_passby = false
+			if kind == "monster":
+				monster_made = true
+
+
+func _herd_ok(d: float, past := false) -> bool:
+	if section_at(d - 6.0) != section_at(d + 6.0):
+		return false
+	for k in range(-40, 16, 8):
+		if _flip_at(d + k):
+			return false
+	for g in gates:
+		# (the pillars that rise at the sides and other dressing have no glass: they are no trouble)
+		# (one that only runs past beside you may run beside another)
+		if g.panes.is_empty() or past:
+			continue
+		if g.d > d - 9.0 and g.d < d + 9.0:
+			return false
+	var r := _room_of(d)
+	if Rooms.has_door(r) and absf(_door_d(r) - d) < 24.0:
+		return false
+	if r > 0 and Rooms.has_door(r - 1) and absf(_door_d(r - 1) - d) < 24.0:
+		return false
+	for rr in [r, r + 1]:
+		for e in Rooms.entries(rr):
+			var ed: float = rr * ROOM_LEN + float(e[0])
+			if e[1] == "boss" and absf(ed - d) < 40.0:
+				return false
+			if e[1] == "jars" and ed > d - 9.0 and ed < d + 11.0:
+				return false
+	return true
 
 
 func _beast_ok(d: float) -> bool:
@@ -2395,6 +2485,8 @@ func _hit(p: GPane, lp: Vector2, dir: Vector3, _b: Dictionary) -> String:
 		sfx.play("crack", -4.0, 1.3)
 		return "hold"
 	p.hp -= 1
+	if p.hp > 0 and p.on_hold.is_valid():
+		p.on_hold.call()
 	if p.hp <= 0:
 		if p.kind == "laminated":
 			_fall_flat(p)
@@ -3951,14 +4043,53 @@ func _ball_tests() -> void:
 				alive1 += 1
 		_report("%s: one leg hit, it stumbles but stays up" % ty, alive1 == total - 1, "alive=%d of %d" % [alive1, total])
 		break_pane(leg_ps[1], Vector2.ZERO, Vector3(0, 0, -1))
-		_sim(1.5)
-		break_pane(leg_ps[2], Vector2.ZERO, Vector3(0, 0, -1))
 		_sim(3.5)
 		var alive3 := 0
 		for q: GPane in lg.panes:
 			if q.alive:
 				alive3 += 1
-		_report("%s: three leg hits bring it down" % ty, alive3 == 0 and balls > b0, "alive=%d balls %+d" % [alive3, balls - b0])
+		_report("%s: two leg hits bring it down" % ty, alive3 == 0 and balls > b0, "alive=%d balls %+d" % [alive3, balls - b0])
+	# 3e2. no animal takes more than two balls: any two hits that do not break the head bring it down
+	for ty in ["bull", "bird", "fish", "deer"]:
+		_test_room()
+		Obstacles.build(self, ty, 60.0, 3)
+		var bg: GGate = gates[gates.size() - 1]
+		dist = 12.0
+		t = 2.0
+		_move_gates()
+		var body := []
+		for q: GPane in bg.panes:
+			if Glass.KINDS[q.kind].hp == 1 and q.kind != "eye":
+				body.append(q)
+		body.reverse()
+		var hb := balls
+		break_pane(body[0], Vector2.ZERO, Vector3(0, 0, -1))
+		_sim(0.3)
+		if body[1].alive:
+			break_pane(body[1], Vector2.ZERO, Vector3(0, 0, -1))
+		_sim(3.5)
+		var left := 0
+		for q: GPane in bg.panes:
+			if q.alive:
+				left += 1
+		_report("%s: two hits bring it down" % ty, left == 0 and balls > hb, "alive=%d balls %+d" % [left, balls - hb])
+	# 3e3. one in a herd that only runs past keeps to its side and is never in your way
+	_test_room()
+	herd_passby = true
+	Obstacles.build(self, "bull", 60.0, 3)
+	herd_passby = false
+	var pg: GGate = gates[gates.size() - 1]
+	var max_in := 99.0
+	for dd in [30.0, 45.0, 55.0, 59.5]:
+		dist = dd
+		t = dd * 0.1
+		_move_gates()
+		for q: GPane in pg.panes:
+			max_in = minf(max_in, absf(q.node.global_position.x))
+	var never_blocks := true
+	for q: GPane in pg.panes:
+		never_blocks = never_blocks and not q.blocks
+	_report("herd: one that runs past stays beside you", max_in > 1.2 and never_blocks, "nearest piece %.2f m from the middle" % max_in)
 	# 3f. a monster is only sometimes there: some vanish on their own before they reach you, some stay to be hit
 	var vanished := 0
 	var stayed := 0
