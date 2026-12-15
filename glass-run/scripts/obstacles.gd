@@ -904,9 +904,12 @@ static func animal(G, kind: String, d: float, r: int) -> void:
 			parts.append([_tri(Vector2(-0.3, EYE + 0.4), Vector2(0.35, EYE + 0.42), Vector2(-0.25, EYE + 0.85)), "beast", "f", 0.02, "mid", false])
 			parts.append([_tri(Vector2(0.1, EYE - 0.2), Vector2(0.45, EYE - 0.25), Vector2(-0.05, EYE - 0.55)), "beast", "f", -0.05, "root", false])
 			parts.append([Glass.ngon(7, 0.08, Vector2(0.68, EYE + 0.12)), "eye", "f", -0.04, "root", false, true])
-	# build the glass
+	# build the glass (the run's first animal is all thin glass: one ball to the head brings it down)
+	var easy: bool = G.opener
 	var built := []
 	for e in parts:
+		if easy and e[1] == "beast_hard":
+			e[1] = "beast"
 		var plane: String = e[2]
 		var p: GPane
 		if plane == "f":
@@ -936,7 +939,7 @@ static func animal(G, kind: String, d: float, r: int) -> void:
 			_felled(G, kind)
 			G.chain_break(built.filter(func(q): return q != hp), "%s DOWN  +%d" % [ANIMAL_NAMES[kind], bonus], bonus)
 	# the legs: shoot one and the animal stumbles; on the third hit to its legs (sooner, now and then) it falls
-	var st := {"legs": 0, "hit_t": -99.0, "side": 1.0, "fall_t": -1.0}
+	var st := {"legs": 0, "hit_t": -99.0, "side": 1.0, "fall_t": -1.0, "easy": easy}
 	if kind in LEGGED:
 		for i in built.size():
 			var bn: String = parts[i][4]
@@ -995,7 +998,8 @@ static func _leg_hit(G, st: Dictionary, leg: String, built: Array, down: Array, 
 	G.hitstop_until = G._ms() + 55
 	G.shake = maxf(G.shake, 0.22)
 	G.vibe(18)
-	if randf() >= FALL_CHANCE[mini(st.legs, 3)]:
+	# (the run's first animal always falls on the second hit to its legs, so the legs pay off from the start)
+	if randf() >= FALL_CHANCE[mini(st.legs, 3)] and not (st.easy and st.legs >= 2):
 		return
 	# down it goes: harmless from here on, and in a moment it breaks
 	st.fall_t = G.t

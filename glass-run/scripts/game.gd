@@ -86,12 +86,14 @@ var _flip_rooms := {}
 var beast_rng := RandomNumberGenerator.new()
 var next_beast := 0.0
 # the glass animals are what this game is: the first one is running at you within the first seconds of a run
-const BEAST_FROM := 70.0      # metres run before the first animal may come (calm: BEAST_FROM_CALM)
-const BEAST_FROM_CALM := 70.0
+const BEAST_FROM := 45.0      # metres run before the first animal may come (calm: BEAST_FROM_CALM)
+const BEAST_FROM_CALM := 45.0
 const MONSTER_FROM := 300.0   # and before the first monster (the first one of a run is always really there)
-var beasts_made := 0          # animals sent so far this run: the first is always a wolf, on the ground
+var beasts_made := 0          # animals sent so far this run: the first is always a bull, on the ground
 var monster_made := false
 var monster_real := false     # set while the run's first monster is built: it never fades away
+var first_beast_d := -1.0     # where the endless run's first animal comes: the way is kept clear for 22 m before it
+var opener := false           # set while the run's first animal is built: one ball to its head, two to its legs
 var teach_legs := false       # set while a new player's first animal is built: rings on its front legs
 var mood := -1
 var backdrop: MeshInstance3D
@@ -820,7 +822,10 @@ func _reset(m: String, from_room := 0) -> void:
 		beast_rng.seed = run_seed + 77
 	else:
 		beast_rng.randomize()
-	next_beast = dist + 70.0
+	# the first animal, a bull, comes 52 m in (about seven seconds), the room's own glass for 22 m before it
+	# left out, so you see it come at you just after the first pane
+	first_beast_d = dist + 52.0 if mode == "endless" else -1.0
+	next_beast = first_beast_d if first_beast_d >= 0.0 else dist + BEAST_FROM
 	beasts_made = 0
 	monster_made = false
 	_set_world(_world_at(dist), true)
@@ -1225,6 +1230,8 @@ func _spawn_in(a: float, b: float) -> void:
 				var d: float = rr * ROOM_LEN + float(e[0])
 				if d < a or d >= b:
 					continue
+				if first_beast_d >= 0.0 and d > first_beast_d - 22.0 and d < first_beast_d + 11.0:
+					continue
 				seed(hash([rr % Rooms.COUNT, e[0], rmx]))
 				remix = rmx
 				var hard: int = _hardness(int(e[2]), rr)
@@ -1326,9 +1333,9 @@ func _beasts(a: float, b: float) -> void:
 			var hard := _room_of(d) if mode == "endless" else 1
 			var kind: String = kinds[beast_rng.randi() % kinds.size()]
 			var ground := section_at(d) != "sky"
-			# the first of a run is a wolf, so the legs can be shot off from the start
+			# the first of a run is a bull: big, head on, legs thick enough to shoot off from the start
 			if beasts_made == 0 and ground:
-				kind = "wolf"
+				kind = "bull"
 			# the run's first monster comes as soon as it may; after that, now and then (on the ground, not in the open sky)
 			monster_real = false
 			if mode == "endless" and d >= MONSTER_FROM and ground and beasts_made > 0:
@@ -1339,9 +1346,11 @@ func _beasts(a: float, b: float) -> void:
 					kind = "monster"
 			if kind == "monster":
 				monster_made = true
-			teach_legs = beasts_made == 0 and int(save.best) < 2000 and kind in Obstacles.LEGGED
+			opener = beasts_made == 0
+			teach_legs = opener and int(save.best) < 2000 and kind in Obstacles.LEGGED
 			Obstacles.animal(self, kind, d, hard)
 			monster_real = false
+			opener = false
 			teach_legs = false
 			beasts_made += 1
 			break
@@ -1350,7 +1359,7 @@ func _beasts(a: float, b: float) -> void:
 func _beast_ok(d: float) -> bool:
 	# no animal until you have come a good way: the first stretch is plain glass, then they start
 	# (the first of a run may be built a little nearer: at the start of a run nothing is in sight yet)
-	if d < (BEAST_FROM if mode == "endless" else BEAST_FROM_CALM) or d < dist + (60.0 if beasts_made == 0 else 100.0):
+	if d < (BEAST_FROM if mode == "endless" else BEAST_FROM_CALM) or d < dist + (50.0 if beasts_made == 0 else 100.0):
 		return false
 	if section_at(d - 6.0) != section_at(d + 6.0):
 		return false
@@ -1372,6 +1381,9 @@ func _beast_ok(d: float) -> bool:
 			var ed: float = rr * ROOM_LEN + float(e[0])
 			if e[1] == "boss" and absf(ed - d) < 40.0:
 				return false
+			# (the room's own glass where the run's first animal comes was never built: see _spawn_in)
+			if absf(d - first_beast_d) < 0.5 and ed > first_beast_d - 22.0 and ed < first_beast_d + 11.0:
+				continue
 			if ed > d - 9.0 and ed < d + 11.0:
 				return false
 	return true
