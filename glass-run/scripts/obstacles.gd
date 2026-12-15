@@ -933,6 +933,7 @@ static func animal(G, kind: String, d: float, r: int) -> void:
 			if down[0]:
 				return
 			down[0] = true
+			_felled(G, kind)
 			G.chain_break(built.filter(func(q): return q != hp), "%s DOWN  +%d" % [ANIMAL_NAMES[kind], bonus], bonus)
 	# the legs: shoot one and the animal stumbles; on the third hit to its legs (sooner, now and then) it falls
 	var st := {"legs": 0, "hit_t": -99.0, "side": 1.0, "fall_t": -1.0}
@@ -942,8 +943,13 @@ static func animal(G, kind: String, d: float, r: int) -> void:
 			if bn.length() == 3 and bn.substr(0, 2) in LEG_NAMES and bn[2] in ["u", "l"]:
 				var leg: String = bn.substr(0, 2)
 				built[i].on_break = func(): _leg_hit(G, st, leg, built, down, kind, bonus)
+	# a new player's first animal: the same glowing rings as a weak spot, on its front legs (shoot here)
+	if G.teach_legs:
+		for i in built.size():
+			if parts[i][4] in ["flu", "fru"]:
+				_leg_ring(built[i], G.mark_mat)
 	# a monster may be only half there: some of them fade out on their own before they reach you
-	var ghost: bool = kind == MONSTER and G.beast_rng.randf() < 0.5
+	var ghost: bool = kind == MONSTER and not G.monster_real and G.beast_rng.randf() < 0.5
 	var gone_at: float = G.beast_rng.randf_range(22.0, 44.0)
 	var gone := [false]
 	# moving it all: the skeleton is posed once a frame, and each piece of glass follows its bone
@@ -985,6 +991,10 @@ static func _leg_hit(G, st: Dictionary, leg: String, built: Array, down: Array, 
 	st.hit_t = G.t
 	st.side = -1.0 if leg.ends_with("l") else 1.0
 	G.sfx.play("heavy", -3.0, randf_range(0.7, 0.85))
+	# you feel a leg go: a beat of stillness, a jolt, a buzz
+	G.hitstop_until = G._ms() + 55
+	G.shake = maxf(G.shake, 0.22)
+	G.vibe(18)
 	if randf() >= FALL_CHANCE[mini(st.legs, 3)]:
 		return
 	# down it goes: harmless from here on, and in a moment it breaks
@@ -1000,8 +1010,34 @@ static func _leg_hit(G, st: Dictionary, leg: String, built: Array, down: Array, 
 			return true
 		if not down[0]:
 			down[0] = true
+			_felled(G, kind)
 			G.chain_break(built.filter(func(q): return q.alive), "%s FELL  +%d" % [ANIMAL_NAMES[kind], bonus], bonus)
 		return false)
+
+
+## an animal brought down: time slows for a moment and the screen kicks, more for the monster
+static func _felled(G, kind: String) -> void:
+	var big := kind == MONSTER
+	G.slow_until = G.t + (0.75 if big else 0.45)
+	G.hitstop_until = G._ms() + (90 if big else 60)
+	G.fov_kick = maxf(G.fov_kick, 7.0 if big else 4.0)
+	G.shake = maxf(G.shake, 0.6 if big else 0.35)
+	G.vibe(60 if big else 35)
+	if big:
+		G.hud.flash_screen(Color("e7c6ff"), 0.35, 0.6)
+
+
+## the glowing ring of a weak spot, on a leg: the same sign as everywhere else in the game for "shoot here"
+static func _leg_ring(p: GPane, mat: Material) -> void:
+	var m := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.17
+	tm.outer_radius = 0.24
+	m.mesh = tm
+	m.material_override = mat
+	m.rotation.x = PI * 0.5
+	m.position = Vector3(0, 0, Glass.KINDS[p.kind].t * 0.5 + 0.05)
+	p.node.add_child(m)
 
 
 ## a monster that was never quite there: it is gone in a flash of light, nothing left to break

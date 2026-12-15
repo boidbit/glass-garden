@@ -13,9 +13,10 @@ The game is played upright, in portrait, with one thumb (720×1280 base; on a ta
 ## Distance, animals and the monster
 
 - **Distance:** how far you have come (`740 m`, then `1.33 km`) is always shown under the ball count.
-- **Animals** (wolf, bull, stag, hawk, leaping fish) come only after the first 500 m (300 m in Zen); the start of a run is plain glass, simple first.
+- **Animals** (wolf, bull, stag, hawk, leaping fish) are what the game is about, so they come from the very start: the first of every run is a glass wolf, running at you a few seconds in (from 70 m), and more follow every 50 to 100 m. For a new player (best under 2 km) that first wolf has glowing rings on its front legs, the same sign as a weak spot: shoot here.
 - **Legs:** shoot a leg of a wolf, bull, stag or monster and it stumbles and limps. The first hit to its legs never brings it down, the second sometimes does, and on the third hit it always falls over (harmless from then on) and breaks, for the same balls as a head shot. The head still breaks the whole animal at once.
-- **The monster:** a great violet glass beast, from 900 m, now and then in place of an animal (not in the open sky). Its head takes two balls and brings six back. Half of them are only half there: they flicker and vanish on their own before they reach you, so some of your balls are wasted on them.
+- **The monster:** a great violet glass beast. The first comes as soon as 300 m in every run and is always really there; after that it comes now and then in place of an animal (not in the open sky). Its head takes two balls and brings six back. Half of the later ones are only half there: they flicker and vanish on their own before they reach you, so some of your balls are wasted on them.
+- **Feel:** a leg shot off gives a beat of stillness, a jolt and a buzz; an animal brought down slows time for a moment and kicks the screen (the monster more, with a violet flash).
 
 ## The way
 

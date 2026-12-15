@@ -85,9 +85,14 @@ var _flip_rooms := {}
 # the animals: their own dice, so each run they come somewhere else
 var beast_rng := RandomNumberGenerator.new()
 var next_beast := 0.0
-const BEAST_FROM := 500.0     # metres run before the first animal may come (calm: BEAST_FROM_CALM)
-const BEAST_FROM_CALM := 300.0
-const MONSTER_FROM := 900.0   # and before the first monster
+# the glass animals are what this game is: the first one is running at you within the first seconds of a run
+const BEAST_FROM := 70.0      # metres run before the first animal may come (calm: BEAST_FROM_CALM)
+const BEAST_FROM_CALM := 70.0
+const MONSTER_FROM := 300.0   # and before the first monster (the first one of a run is always really there)
+var beasts_made := 0          # animals sent so far this run: the first is always a wolf, on the ground
+var monster_made := false
+var monster_real := false     # set while the run's first monster is built: it never fades away
+var teach_legs := false       # set while a new player's first animal is built: rings on its front legs
 var mood := -1
 var backdrop: MeshInstance3D
 var shadow_mat: StandardMaterial3D
@@ -815,7 +820,9 @@ func _reset(m: String, from_room := 0) -> void:
 		beast_rng.seed = run_seed + 77
 	else:
 		beast_rng.randomize()
-	next_beast = dist + beast_rng.randf_range(80.0, 150.0)
+	next_beast = dist + 70.0
+	beasts_made = 0
+	monster_made = false
 	_set_world(_world_at(dist), true)
 	_stream()
 	_place_camera(0.0)
@@ -1318,16 +1325,32 @@ func _beasts(a: float, b: float) -> void:
 			var kinds: Array = Obstacles.ANIMALS if section_at(d) != "sky" else Obstacles.ANIMAL_SKY
 			var hard := _room_of(d) if mode == "endless" else 1
 			var kind: String = kinds[beast_rng.randi() % kinds.size()]
-			# now and then, far into a run, a monster instead (on the ground, not out in the open sky)
-			if mode == "endless" and d >= MONSTER_FROM and section_at(d) != "sky" and beast_rng.randf() < 0.28:
-				kind = "monster"
+			var ground := section_at(d) != "sky"
+			# the first of a run is a wolf, so the legs can be shot off from the start
+			if beasts_made == 0 and ground:
+				kind = "wolf"
+			# the run's first monster comes as soon as it may; after that, now and then (on the ground, not in the open sky)
+			monster_real = false
+			if mode == "endless" and d >= MONSTER_FROM and ground and beasts_made > 0:
+				if not monster_made:
+					kind = "monster"
+					monster_real = true
+				elif beast_rng.randf() < 0.28:
+					kind = "monster"
+			if kind == "monster":
+				monster_made = true
+			teach_legs = beasts_made == 0 and int(save.best) < 2000 and kind in Obstacles.LEGGED
 			Obstacles.animal(self, kind, d, hard)
+			monster_real = false
+			teach_legs = false
+			beasts_made += 1
 			break
 
 
 func _beast_ok(d: float) -> bool:
 	# no animal until you have come a good way: the first stretch is plain glass, then they start
-	if d < (BEAST_FROM if mode == "endless" else BEAST_FROM_CALM) or d < dist + 100.0:
+	# (the first of a run may be built a little nearer: at the start of a run nothing is in sight yet)
+	if d < (BEAST_FROM if mode == "endless" else BEAST_FROM_CALM) or d < dist + (60.0 if beasts_made == 0 else 100.0):
 		return false
 	if section_at(d - 6.0) != section_at(d + 6.0):
 		return false
@@ -3946,9 +3969,14 @@ func _ball_tests() -> void:
 	_test_room()
 	mode = "endless"
 	var early := false
-	for dd in [60.0, 150.0, 300.0, BEAST_FROM - 1.0]:
+	beasts_made = 0
+	for dd in [10.0, 40.0, BEAST_FROM - 1.0]:
 		early = early or _beast_ok(dd)
 	_report("no animal before %d m" % int(BEAST_FROM), not early, "")
+	var soon := false
+	for k in 30:
+		soon = soon or _beast_ok(BEAST_FROM + k * 4.0)
+	_report("an animal can come within the first %d m" % int(BEAST_FROM + 120.0), soon, "")
 	var climbs := true
 	for rr in range(1, 150):
 		climbs = climbs and _hardness(0, rr) >= _hardness(0, rr - 1)
