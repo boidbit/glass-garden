@@ -100,6 +100,15 @@ const HERD_EVERY := 700.0     # and then one every 700 m
 const HERD_LEN := 120.0
 var herd_seed := 0
 var herd_passby := false      # set while a herd animal that only runs past is built
+var herd_spawn := false       # set while any herd animal is built
+# moving left and right, in a herd only: a swipe moves you; a tap still throws (on letting go, or held a moment)
+const STEER_R := 3.4
+var steer_x := 0.0
+var steer_to := 0.0
+var steer_lean := 0.0
+var steer_k := 0.0            # 0 out of a herd, 1 in one (the hint and the lean fade with it)
+var _touch := {}
+var _bot_dodge := {}
 var opener := false           # set while the run's first animal is built: one ball to its head, two to its legs
 var teach_legs := false       # set while a new player's first animal is built: rings on its front legs
 var mood := -1
@@ -825,6 +834,12 @@ func _reset(m: String, from_room := 0) -> void:
 	flip_k = 0.0
 	flip_on = false
 	roll = 0.0
+	steer_x = 0.0
+	steer_to = 0.0
+	steer_k = 0.0
+	steer_lean = 0.0
+	_touch.clear()
+	_bot_dodge.clear()
 	_flip_rooms.clear()
 	if run_seed >= 0:
 		beast_rng.seed = run_seed + 77
@@ -1381,6 +1396,37 @@ func _herd_at(d: float) -> bool:
 	return fmod(d - HERD_FIRST, HERD_EVERY) < HERD_LEN
 
 
+## where you may move left and right: from just before a herd to a little before its end, so you are back in
+## the middle before the glass starts again
+func _steer_zone(d: float) -> bool:
+	if mode != "endless" or d < HERD_FIRST - 10.0:
+		return false
+	return fmod(d - HERD_FIRST + 10.0, HERD_EVERY) < HERD_LEN - 4.0
+
+
+func _steer_step(dt: float) -> void:
+	var live := state == S.PLAY and _steer_zone(dist)
+	steer_k = move_toward(steer_k, 1.0 if live else 0.0, dt * 2.5)
+	if not live:
+		steer_to = 0.0
+		_touch.clear()
+	else:
+		var key := Input.get_axis("ui_left", "ui_right")
+		if key != 0.0:
+			steer_to = clampf(steer_to + key * dt * 9.0, -STEER_R, STEER_R)
+		# a finger held still a moment is a throw, not the start of a swipe
+		var now := Time.get_ticks_msec()
+		for id in _touch.keys():
+			var tc: Dictionary = _touch[id]
+			if not tc.moved and not tc.fired and now - tc.t0 > 170:
+				tc.fired = true
+				_throw_at(tc.p0)
+	var was := steer_x
+	steer_x = lerpf(steer_x, steer_to, 1.0 - exp(-dt * (11.0 if live else 3.0)))
+	steer_lean = lerpf(steer_lean, clampf((steer_x - was) / maxf(dt, 1e-4) * 0.012, -0.08, 0.08), 1.0 - exp(-dt * 8.0))
+	hud.set_steer(steer_k, steer_x / STEER_R)
+
+
 ## a herd: an animal every 12 to 17 m, any kind (birds too), now and then a monster; about four in ten only
 ## run past beside you. The same herd for the same run (its own dice), whichever piece of the way builds it.
 func _herd(a: float, b: float) -> void:
@@ -1416,12 +1462,14 @@ func _herd(a: float, b: float) -> void:
 			if not _herd_ok(here, past):
 				continue
 			herd_passby = past
+			herd_spawn = true
 			Obstacles.animal(self, kind, here, _room_of(here))
 			herd_passby = false
 			if with_twin and _herd_ok(here + 5.0, true):
 				herd_passby = true
 				Obstacles.animal(self, twin, here + 5.0, _room_of(here))
 				herd_passby = false
+			herd_spawn = false
 			if kind == "monster":
 				monster_made = true
 
@@ -1969,7 +2017,9 @@ func _place_camera(dt: float) -> void:
 		cam_pitch = want_pitch
 	else:
 		cam_pitch = lerpf(cam_pitch, want_pitch, 1.0 - exp(-dt * 1.4))
-	cam.position = Vector3(sway, EYE + bob, -dist) + off
+	if state == S.PLAY or steer_x != 0.0:
+		_steer_step(dt)
+	cam.position = Vector3(sway + steer_x, EYE + bob, -dist) + off
 	backdrop.position = Vector3(0, EYE, -dist - 215.0)
 	dust.position = cam.position + Vector3(0, 0, -16.0)
 	var sa := section_at(dist + 12.0)
@@ -1986,7 +2036,7 @@ func _place_camera(dt: float) -> void:
 	else:
 		var f := flip_k * flip_k * (3.0 - 2.0 * flip_k)
 		roll = lerp_angle(roll, PI * f, 1.0 - exp(-dt * (6.0 if flip_k > 0.0 else 1.5)))
-	cam.rotation = Vector3(deg_to_rad(cam_pitch), sin(dist * 0.05) * 0.015, sin(dist * 0.07) * 0.012 + off.x * 0.1 + roll)
+	cam.rotation = Vector3(deg_to_rad(cam_pitch), sin(dist * 0.05) * 0.015, sin(dist * 0.07) * 0.012 + off.x * 0.1 + roll - steer_lean)
 	cam.fov = 62.0 + clampf((speed - 9.0) * 0.8, 0.0, 6.0) + fov_kick
 	if shorts:
 		# a tall picture (the angle is top to bottom): about 80 degrees, so the way is not squeezed at the sides
@@ -2121,6 +2171,24 @@ func _checkpoint(_g: GGate) -> void:
 # ---------- throwing ----------
 func _unhandled_input(e: InputEvent) -> void:
 	if state != S.PLAY:
+		return
+	if steer_k > 0.0 and _steer_zone(dist):
+		if e is InputEventScreenTouch:
+			if e.pressed:
+				_touch[e.index] = {"p0": e.position, "t0": Time.get_ticks_msec(), "moved": false, "fired": false}
+			elif _touch.has(e.index):
+				var tc: Dictionary = _touch[e.index]
+				_touch.erase(e.index)
+				if not tc.moved and not tc.fired:
+					_throw_at(tc.p0)
+		elif e is InputEventScreenDrag and _touch.has(e.index):
+			var tc: Dictionary = _touch[e.index]
+			if not tc.moved and not tc.fired and (e.position - tc.p0).length() > 22.0:
+				tc.moved = true
+			if tc.moved:
+				# a swipe across the whole screen takes you from one side to the other
+				var w := get_viewport().get_visible_rect().size.x
+				steer_to = clampf(steer_to + e.relative.x / w * STEER_R * 2.6, -STEER_R, STEER_R)
 		return
 	if e is InputEventScreenTouch and e.pressed:
 		_throw_at(e.position)
@@ -4095,10 +4163,31 @@ func _ball_tests() -> void:
 		_move_gates()
 		for q: GPane in pg.panes:
 			max_in = minf(max_in, absf(q.node.global_position.x))
-	var never_blocks := true
-	for q: GPane in pg.panes:
-		never_blocks = never_blocks and not q.blocks
-	_report("herd: one that runs past stays beside you", max_in > 1.2 and never_blocks, "nearest piece %.2f m from the middle" % max_in)
+	_report("herd: one that runs past stays beside you", max_in > 1.2, "nearest piece %.2f m from the middle" % max_in)
+	# 3e4. in a herd one that charges turns towards where you are, then holds its line when close, so you can step aside
+	_test_room()
+	steer_x = 2.2
+	herd_spawn = true
+	Obstacles.build(self, "bull", 60.0, 3)
+	herd_spawn = false
+	var cg: GGate = gates[gates.size() - 1]
+	for dd in range(10, 50, 2):
+		dist = float(dd)
+		t = dd * 0.1
+		_move_gates()
+	var x_lock := 0.0
+	for q: GPane in cg.panes:
+		x_lock += q.node.global_position.x / cg.panes.size()
+	steer_x = -2.2
+	for dd in [51.0, 53.0, 55.0, 57.0]:
+		dist = dd
+		t = dd * 0.1
+		_move_gates()
+	var x_end := 0.0
+	for q: GPane in cg.panes:
+		x_end += q.node.global_position.x / cg.panes.size()
+	steer_x = 0.0
+	_report("herd: a charger turns to you, then holds its line", x_end > 1.2, "at lock %.2f, at the end %.2f" % [x_lock, x_end])
 	# 3f. a monster is only sometimes there: some vanish on their own before they reach you, some stay to be hit
 	var vanished := 0
 	var stayed := 0
@@ -4235,6 +4324,8 @@ func _auto_play() -> void:
 	# a simple player: throws at glass in front of the eye, at jars, hubs, prisms and buttons
 	var B: Dictionary = BOTS.get(bot, BOTS.perfect)
 	var failing: bool = B.has("skip") and _run_time() >= fail_after
+	if steer_k > 0.0 and _steer_zone(dist):
+		_bot_steer()
 	var target_pos = null
 	var key := 0
 	var best_d := 1e9
@@ -4251,6 +4342,9 @@ func _auto_play() -> void:
 			continue
 		var id: int = p.get_instance_id()
 		if _fired.has(id) and t - _fired[id] < 0.55:
+			continue
+		# in a herd: one it has chosen to step aside from, it lets go past
+		if _bot_dodge.get(p.gate.get_instance_id(), false):
 			continue
 		# losing it: some glass it just lets come
 		if failing:
@@ -4317,6 +4411,45 @@ func _auto_play() -> void:
 		var tt := (to - cam.position).length() / (BALL_SPEED + speed)
 		to.y -= 0.5 * grav_y() * tt * tt
 		_throw((to - cam.position).normalized())
+
+
+## the bot in a herd: about half the animals that come at it it steps aside from, to a spot clear of the others
+func _bot_steer() -> void:
+	var near := []
+	for p in panes:
+		if not p.alive or not p.blocks or not p.move.is_valid():
+			continue
+		var xf: Transform3D = p.node.global_transform
+		var ahead := -xf.origin.z - dist
+		if ahead < 0.0 or ahead > 18.0:
+			continue
+		near.append([p, xf.origin.x, ahead])
+	for e in near:
+		var p: GPane = e[0]
+		var gid: int = p.gate.get_instance_id()
+		if e[2] > Obstacles.LOCK_AHEAD + 1.5 or _bot_dodge.has(gid):
+			continue
+		if absf(e[1] - steer_x) > 1.4:
+			continue
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash([run_seed, gid])
+		var dodge := rng.randf() < 0.5
+		_bot_dodge[gid] = dodge
+		if not dodge:
+			continue
+		var best := steer_x
+		var best_gap := -1.0
+		for cx in [-2.6, -1.3, 0.0, 1.3, 2.6]:
+			if absf(cx - steer_x) < 1.6:
+				continue
+			var gap := 99.0
+			for f in near:
+				gap = minf(gap, absf(f[1] - cx) + f[2] * 0.05)
+			if gap > best_gap:
+				best_gap = gap
+				best = cx
+		steer_to = best
+		print("DODGE d=%d from=%.1f to=%.1f" % [int(dist), steer_x, best])
 
 
 func _test_hooks() -> void:

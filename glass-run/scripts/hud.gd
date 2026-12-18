@@ -30,6 +30,7 @@ var score_label: Label
 var combo_label: Label
 var prog_fill: ColorRect
 var toast: Label
+var steer_hint: SteerHint
 var icon: TextureRect
 var crack_rect: TextureRect
 var _crack_tw: Tween
@@ -376,6 +377,15 @@ func _build_hud() -> void:
 	toast.offset_top = -170
 	toast.modulate.a = 0.0
 	hud.add_child(toast)
+	steer_hint = SteerHint.new()
+	steer_hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	steer_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	steer_hint.offset_left = -170
+	steer_hint.offset_right = 170
+	steer_hint.offset_top = -170
+	steer_hint.offset_bottom = -110
+	steer_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(steer_hint)
 
 
 ## making a short: nothing on the screen, or only the ball count, large and lower down (clear of the phone's own buttons)
@@ -489,6 +499,34 @@ func _crack_image() -> ImageTexture:
 			if q.x >= 0 and q.y >= 0 and q.x < W and q.y < H:
 				img.set_pixelv(Vector2i(q), Color(1, 1, 1, 0.7))
 	return ImageTexture.create_from_image(img)
+
+
+## in a herd: arrows at the bottom that say you can move left and right, and a dot for where you are
+func set_steer(k: float, x: float) -> void:
+	if steer_hint and (k > 0.0 or steer_hint.k != k):
+		steer_hint.k = k
+		steer_hint.x = x
+		steer_hint.queue_redraw()
+
+
+class SteerHint extends Control:
+	var k := 0.0
+	var x := 0.0
+
+	func _draw() -> void:
+		if k <= 0.0:
+			return
+		var c := size * 0.5
+		var w := size.x * 0.5 - 30.0
+		var a := k * (0.55 + 0.25 * sin(Time.get_ticks_msec() * 0.006))
+		draw_line(c + Vector2(-w, 0), c + Vector2(w, 0), Color(1, 1, 1, 0.22 * k), 4.0, true)
+		for sd in [-1.0, 1.0]:
+			for j in 2:
+				var tip := c + Vector2(sd * (w + 18.0 - j * 16.0), 0)
+				var col := Color(0.5, 1.0, 0.95, a * (1.0 - j * 0.4))
+				draw_polyline(PackedVector2Array([tip + Vector2(-sd * 14.0, -16.0), tip, tip + Vector2(-sd * 14.0, 16.0)]), col, 6.0, true)
+		draw_circle(c + Vector2(x * w, 0), 13.0, Color(1, 1, 1, 0.9 * k))
+		draw_circle(c + Vector2(x * w, 0), 7.0, Color(0.37, 0.95, 0.86, k))
 
 
 func show_toast(text: String, col := INK, hold := 0.7) -> void:

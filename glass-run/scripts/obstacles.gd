@@ -940,7 +940,10 @@ static func animal(G, kind: String, d: float, r: int) -> void:
 			G.chain_break(built.filter(func(q): return q != hp), "%s DOWN  +%d" % [ANIMAL_NAMES[kind], bonus], bonus)
 	# the legs: shoot one and the animal stumbles; on the third hit to its legs (sooner, now and then) it falls
 	var passby: bool = G.herd_passby
-	var st := {"legs": 0, "hits": 0, "hit_t": -99.0, "side": 1.0, "fall_t": -1.0, "passby": passby}
+	# in a herd you can move left and right: one that charges keeps turning towards where you are until it is
+	# close, then holds its line, so a quick move aside at the last moment lets it go past
+	var herd: bool = G.herd_spawn
+	var st := {"legs": 0, "hits": 0, "hit_t": -99.0, "side": 1.0, "fall_t": -1.0, "passby": passby, "herd": herd, "aim": 0.0}
 	if kind in LEGGED:
 		for i in built.size():
 			var bn: String = parts[i][4]
@@ -952,10 +955,7 @@ static func animal(G, kind: String, d: float, r: int) -> void:
 		if not built[i].on_break.is_valid():
 			built[i].on_break = func(): _hit(G, st, "", built, down, kind, bonus)
 		built[i].on_hold = func(): _hit(G, st, "", built, down, kind, bonus)
-	# one that only runs past beside you (in a herd): it never turns into your way, so it cannot hurt you
-	if passby:
-		for p: GPane in built:
-			p.blocks = false
+	# one that only runs past beside you (in a herd) keeps to its side: it is only in your way if you move into it
 	# a new player's first animal: the same glowing rings as a weak spot, on its front legs (shoot here)
 	if G.teach_legs:
 		for i in built.size():
@@ -978,6 +978,8 @@ static func animal(G, kind: String, d: float, r: int) -> void:
 			if pose.t != t or pose.ahead != ahead:
 				pose.t = t
 				pose.ahead = ahead
+				if herd and not passby and ahead > LOCK_AHEAD:
+					st.aim = lerpf(st.aim, G.steer_x, 0.08)
 				pose.xf = _pose(G, kind, A, bones, d, t, ahead, lane0, ph, st)
 			pp.node.transform = pose.xf[bone] * pp.base
 			if ghost and not gone[0]:
@@ -1121,11 +1123,16 @@ const GAITS := {
 
 ## where every bone of the animal is now: the whole body (running at you, bobbing, pitching, leaning into
 ## its turns), then each bone turned about its joint on top of its parent
+## how far off one in a herd stops turning towards you and holds its line
+const LOCK_AHEAD := 11.0
+
+
 static func _pose(_G, _kind: String, A: Dictionary, bones: Dictionary, d: float, t: float, ahead: float, lane0: float, ph: float, st: Dictionary) -> Dictionary:
 	var phi: float = t * A.gait + ph
 	# in the last thirty metres it turns into your way; one in a herd that only runs past keeps to its side
 	var home := clampf(ahead / 30.0, 0.0, 1.0) if not st.get("passby", false) else 1.0
-	var lx := func(tt: float) -> float: return lane0 * home + sin(tt * 1.3 + ph) * A.weave * home + sin(tt * 2.0 + ph) * 0.12
+	var aim: float = st.get("aim", 0.0)
+	var lx := func(tt: float) -> float: return aim + (lane0 - aim) * home + sin(tt * 1.3 + ph) * A.weave * home + sin(tt * 2.0 + ph) * 0.12
 	var x: float = lx.call(t)
 	var vx: float = (lx.call(t + 0.05) - x) / 0.05
 	var y := 0.0
