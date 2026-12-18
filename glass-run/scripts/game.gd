@@ -316,6 +316,7 @@ func _apply_quality() -> void:
 	Engine.max_fps = 60 if save.fps60 else 30
 	if fx:
 		fx.quality = q
+	Glass.set_quality(q)
 
 
 func vibe(ms: int) -> void:
@@ -910,6 +911,13 @@ func _apply_look(backdrop := true) -> void:
 	Worlds.set_tint(_bright(look_now.tint, 0.75), _bright(look_now.gtint, 0.8))
 	# glass edges dark against a bright room, bright against a dark one
 	Glass.rim_mat.albedo_color = Color("eef6f4") if hor.get_luminance() < 0.4 else Color("1c4a50")
+	# the glass mirrors this room: its sky, its floor, and its own coloured lights as bands of shine
+	var gtop: Color = bg.lerp(_bright(look_now.sky_top, 0.5), k)
+	var glow: Color = bg.lerp(look_now.ground.lerp(look_now.sky_hor, 0.35), k)
+	var lit: Array = Worlds.TUNE[world].lights if Worlds.TUNE.has(world) else [Color.WHITE, Color.WHITE]
+	var la: Color = (lit[0] as Color).lerp(Color.WHITE, 0.35)
+	var lb: Color = (lit[1] as Color).lerp(Color.WHITE, 0.2)
+	Glass.set_env(_bright(gtop, 0.7), _bright(hor, 0.75), glow, la, lb)
 
 
 ## a colour lifted into the light: dark colours rise a lot, light ones hardly at all (value to the power gamma,
@@ -2699,6 +2707,7 @@ func break_pane(p: GPane, lp: Vector2, dir: Vector3, crash := false, quiet := fa
 		_free_shard(s.node)
 	fx.flash(hit_w, L[2], 1.5 + minf(area, 6.0) * 0.4)
 	fx.spark(hit_w, L[2], 22 + int(minf(area, 8.0) * 4), 1.2)
+	fx.glitter(hit_w, L[2], clampf(0.5 + area * 0.15, 0.5, 1.4))
 	if not quiet:
 		if K.t >= 0.3:
 			sfx.play("heavy", 0.0, randf_range(0.92, 1.05) - minf(K.t, 0.9) * 0.15)

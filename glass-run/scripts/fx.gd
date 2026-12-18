@@ -6,6 +6,8 @@ extends Node3D
 var cam: Camera3D
 var sparks: Array[CPUParticles3D] = []
 var crumbs: Array[CPUParticles3D] = []
+var glints: Array[CPUParticles3D] = []
+var _gi := 0
 var _si := 0
 var _ci := 0
 var light: OmniLight3D
@@ -87,6 +89,39 @@ func setup(camera: Camera3D, glow: Texture2D) -> void:
 		p.local_coords = false
 		add_child(p)
 		crumbs.append(p)
+	# glitter: tiny bits of glass that hang in the air after a break and twinkle as they turn in the light
+	var twinkle := Gradient.new()
+	twinkle.set_color(0, Color(1, 1, 1, 0))
+	for k in 9:
+		var at := 0.06 + k * 0.1
+		twinkle.add_point(at, Color(1, 1, 1, 1.0 if k % 2 == 0 else 0.25))
+	twinkle.set_color(twinkle.get_point_count() - 1, Color(1, 1, 1, 0))
+	var gq := QuadMesh.new()
+	gq.size = Vector2(0.07, 0.07)
+	gq.material = spark_mat
+	for i in 4:
+		var p := CPUParticles3D.new()
+		p.one_shot = true
+		p.emitting = false
+		p.amount = 36
+		p.lifetime = 1.3
+		p.explosiveness = 0.9
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+		p.emission_sphere_radius = 0.5
+		p.direction = Vector3(0, 0.4, 1)
+		p.spread = 160.0
+		p.initial_velocity_min = 0.6
+		p.initial_velocity_max = 3.2
+		p.gravity = Vector3(0, -1.6, 0)
+		p.damping_min = 1.0
+		p.damping_max = 2.5
+		p.scale_amount_min = 0.5
+		p.scale_amount_max = 1.4
+		p.color_ramp = twinkle
+		p.mesh = gq
+		p.local_coords = false
+		add_child(p)
+		glints.append(p)
 	light = OmniLight3D.new()
 	light.omni_range = 7.0
 	light.light_energy = 0.0
@@ -127,6 +162,17 @@ func crumble(pos: Vector3, basis: Basis, half: Vector2, col: Color, dir: Vector3
 	p.direction = (basis.inverse() * (dir + Vector3(0, 0.3, 0))).normalized()
 	p.color = col
 	p.amount = 70 if quality > 0 else 35
+	p.restart()
+	p.emitting = true
+
+
+func glitter(pos: Vector3, col: Color, size := 1.0) -> void:
+	var p := glints[_gi]
+	_gi = (_gi + 1) % glints.size()
+	p.global_position = pos
+	p.emission_sphere_radius = 0.3 + 0.4 * size
+	p.amount = maxi(8, int(36 * size * (1.0 if quality > 0 else 0.4)))
+	p.color = col.lerp(Color.WHITE, 0.55)
 	p.restart()
 	p.emitting = true
 

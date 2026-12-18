@@ -36,28 +36,101 @@ const KINDS := {
 const COLORS := [Color("ff4d6d"), Color("ffb627"), Color("3ddc97"), Color("4d8dff"), Color("b86bff")]
 const COLOR_NAMES := ["Ruby", "Amber", "Emerald", "Sapphire", "Violet"]
 
-static var glass_mat: StandardMaterial3D
+static var glass_mat: Material
 static var mirror_mat: StandardMaterial3D
 static var rim_mat: StandardMaterial3D
 static var glow_rim_mat: StandardMaterial3D
 
 
+## Real-looking glass in one cheap shader (it works on the simplest phones): clear where you look straight through it,
+## silvery at a slant (Fresnel), the room's own sky and lights mirrored in it, a band of shine that sweeps across a pane
+## as it comes at you, and a faint rainbow film at the edges that is this game's own look.
+const GLASS_SHADER := """
+shader_type spatial;
+render_mode blend_mix, cull_disabled, depth_draw_opaque, specular_schlick_ggx;
+
+uniform sampler2D scratch : source_color, filter_linear_mipmap, repeat_enable;
+uniform vec3 sky_top : source_color = vec3(0.35, 0.5, 0.75);
+uniform vec3 sky_hor : source_color = vec3(0.75, 0.82, 0.9);
+uniform vec3 ground : source_color = vec3(0.12, 0.12, 0.16);
+uniform vec3 shine_a : source_color = vec3(1.0, 0.95, 0.9);
+uniform vec3 shine_b : source_color = vec3(0.6, 0.9, 1.0);
+uniform float strength = 1.0;
+uniform float film = 1.0;
+
+varying vec3 wpos;
+varying vec3 wnrm;
+
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wnrm = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
+}
+
+void fragment() {
+	vec4 sc = texture(scratch, UV);
+	vec3 base = COLOR.rgb * sc.rgb;
+	float a = COLOR.a * sc.a;
+	vec3 nw = normalize(wnrm) * (FRONT_FACING ? 1.0 : -1.0);
+	vec3 vd = normalize(wpos - CAMERA_POSITION_WORLD);
+	float ndv = clamp(abs(dot(nw, vd)), 0.0, 1.0);
+	float fr = pow(1.0 - ndv, 3.0);
+	vec3 r = reflect(vd, nw);
+	// the room mirrored: sky above, ground below
+	vec3 env = r.y > 0.0 ? mix(sky_hor, sky_top, sqrt(r.y)) : mix(sky_hor, ground, sqrt(-r.y));
+	// two bands of light (the world's own lights) that the reflection sweeps across as the pane comes closer
+	float b1 = exp(-pow((r.x * 0.75 + r.y * 0.65 - 0.25) * 7.0, 2.0));
+	float b2 = exp(-pow((r.x * -0.55 + r.y * 0.8 - 0.55) * 14.0, 2.0));
+	vec3 shine = shine_a * b1 * 1.1 + shine_b * b2 * 0.8;
+	// a thin film of rainbow at a slant, like oil on glass: soft, only towards the edges of view
+	vec3 rainbow = 0.5 + 0.5 * cos(6.2832 * (fr * 1.6 + wpos.y * 0.07 + vec3(0.0, 0.33, 0.67)));
+	// a sparkle that runs along a pane as you run at it (from where it stands in the world)
+	float run = fract((wpos.x * 0.6 + wpos.y * 0.9 + wpos.z * 0.25) * 0.35 - TIME * 0.18);
+	float glint = smoothstep(0.0, 0.03, run) * (1.0 - smoothstep(0.03, 0.09, run));
+	vec3 refl = env * (0.22 + 0.78 * fr) + shine * (0.9 + 0.6 * fr) + rainbow * (0.12 + fr * 0.5) * film
+		+ shine_a * glint * 0.55;
+	refl *= strength;
+	ALBEDO = base * (1.0 - 0.45 * fr);
+	ROUGHNESS = 0.06;
+	METALLIC = 0.0;
+	SPECULAR = 0.9;
+	EMISSION = refl;
+	float lum = dot(refl, vec3(0.3, 0.55, 0.15));
+	// clearer where you look straight through, almost a mirror at a slant
+	ALPHA = clamp(max(mix(a * 0.8, min(1.0, a + 0.45), fr), lum * 0.75), 0.0, 0.97);
+}
+"""
+
+static var glass_shader: Shader
+
+
+## the room's sky, ground and lights, mirrored in all the glass
+static func set_env(top: Color, hor: Color, low: Color, light_a: Color, light_b: Color) -> void:
+	mats()
+	if glass_mat is ShaderMaterial:
+		var m := glass_mat as ShaderMaterial
+		m.set_shader_parameter("sky_top", top)
+		m.set_shader_parameter("sky_hor", hor)
+		m.set_shader_parameter("ground", low)
+		m.set_shader_parameter("shine_a", light_a)
+		m.set_shader_parameter("shine_b", light_b)
+
+
+## low quality: the same glass, without the rainbow film and with less shine
+static func set_quality(q: int) -> void:
+	mats()
+	if glass_mat is ShaderMaterial:
+		(glass_mat as ShaderMaterial).set_shader_parameter("film", 1.0 if q > 0 else 0.0)
+
+
 static func mats() -> void:
 	if glass_mat:
 		return
-	glass_mat = StandardMaterial3D.new()
-	glass_mat.vertex_color_use_as_albedo = true
-	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	glass_mat.roughness = 0.12
-	glass_mat.albedo_texture = _scratch_tex()
-	glass_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	glass_mat.metallic = 0.15
-	glass_mat.metallic_specular = 0.9
-	# glass catches the light at its edges, the way real glass does seen at an angle
-	glass_mat.rim_enabled = true
-	glass_mat.rim = 0.35
-	glass_mat.rim_tint = 0.4
+	glass_shader = Shader.new()
+	glass_shader.code = GLASS_SHADER
+	var gm := ShaderMaterial.new()
+	gm.shader = glass_shader
+	gm.set_shader_parameter("scratch", _scratch_tex())
+	glass_mat = gm
 	mirror_mat = StandardMaterial3D.new()
 	mirror_mat.vertex_color_use_as_albedo = true
 	mirror_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
