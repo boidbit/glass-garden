@@ -54,7 +54,8 @@ var best_combo := 0
 
 # saved
 var save := {"best": 0, "l1_done": false, "l1_stars": 0, "l1_score": 0, "sound": true, "music": true, "vibe": true, "quality": 1, "fps60": true,
-	"animals": 0, "skin": 0, "daily_day": -1, "daily_streak": 0}
+	"animals": 0, "skin": 0, "daily_day": -1, "daily_streak": 0,
+	"coins": 0, "missions": [], "mission_i": 0, "trails": 1, "trail": 0}
 # a reason to come back: every animal you bring down counts towards new balls, and each day has its own challenge
 const SKINS := [
 	["IRON", 0, Color(1, 1, 1), Color(0.55, 0.58, 0.62)],
@@ -65,6 +66,27 @@ const SKINS := [
 	["PRISM", 300, Color("b8f4ff"), Color("5ff2dc")],
 ]
 var run_animals := 0
+# missions: three at a time; each one done pays coins and the next takes its place (a little harder as you go).
+# Coins also come from every run (distance, animals) and from today's challenge, and buy trails for the ball.
+const MISSIONS := [
+	["run_animals", "BRING DOWN %d ANIMALS IN ONE RUN", [3, 5, 8, 12, 16]],
+	["run_dist", "RUN %s IN ONE RUN", [300, 500, 800, 1200, 1800]],
+	["tot_birds", "BRING DOWN %d HAWKS OR FISH", [3, 6, 10, 15, 25]],
+	["run_flow", "REACH FLOW %d", [2, 3, 3, 4, 4]],
+	["tot_near", "%d NEAR MISSES IN A HERD", [1, 3, 5, 8, 12]],
+	["tot_animals", "BRING DOWN %d ANIMALS", [10, 25, 50, 90, 150]],
+	["tot_monsters", "BRING DOWN %d MONSTER%s", [1, 2, 3, 5, 8]],
+]
+const TRAILS := [
+	["CLEAR", 0, Color(0.78, 0.82, 0.88), 0.06, false],
+	["FIRE", 150, Color("ff7a2f"), 0.11, false],
+	["NEON", 400, Color("5ff2dc"), 0.1, false],
+	["RAINBOW", 900, Color(1, 1, 1), 0.12, true],
+	["COMET", 2000, Color("fff6d8"), 0.18, false],
+]
+const DAILY_COINS := 50
+var run_coins := 0
+var run_missions: Array = []
 # flow: throws that break glass, one after another, without running into any (an animal brought down or a
 # near miss counts three). It climbs through four levels; each one makes
 # the music fuller, the view wider, the ball hotter and the edges of the screen glow, and counts for more points.
@@ -277,6 +299,8 @@ func _ready() -> void:
 	hud.pause_pressed.connect(_pause)
 	hud.setting_changed.connect(_on_setting)
 	hud.skin_step.connect(_on_skin)
+	hud.trail_step.connect(_on_trail)
+	hud.trail_buy.connect(_on_trail_buy)
 	hud.start_from.connect(func(r: int): _start("endless", r))
 	_apply_quality()
 	_reset("menu")
@@ -723,6 +747,10 @@ func _start(m: String, from_room := 0) -> void:
 	run_animals = 0
 	run_monsters = 0
 	near_misses = 0
+	run_coins = 0
+	run_missions = []
+	if m == "endless":
+		_missions_new_run()
 	flow = 0
 	flow_lvl = 0
 	hud.set_flow(0, FLOW_COLS[0])
@@ -773,6 +801,12 @@ func _show_menu() -> void:
 	var day := today()
 	var daily := ("TODAY DONE  ·  STREAK %d" % int(save.daily_streak)) if int(save.daily_day) == day else ("TODAY  " + str(daily_for(day)[2]))
 	hud.set_menu_extra(SKINS[k][0], SKINS[k][2], SKINS[k][3], n > 1, next, daily)
+	var tk := clampi(int(save.trail), 0, int(save.trails) - 1)
+	var nt := int(save.trails)
+	var buy := ""
+	if nt < TRAILS.size():
+		buy = "%s TRAIL  ·  %d COINS" % [TRAILS[nt][0], int(TRAILS[nt][1])]
+	hud.set_menu_more(int(save.coins), TRAILS[tk][0], TRAILS[tk][2], TRAILS[tk][4], nt > 1, buy, nt < TRAILS.size() and int(save.coins) >= int(TRAILS[nt][1]), _mission_lines())
 
 
 func _to_menu() -> void:
@@ -787,7 +821,9 @@ func _to_menu() -> void:
 ## the lines under the distance on the card at the end of a run: what you brought down, the next ball, today
 func _over_lines() -> Array:
 	var out := []
-	out.append("%d ANIMAL%s THIS RUN" % [run_animals, "" if run_animals == 1 else "S"])
+	out.append("%d ANIMAL%s THIS RUN  ·  +%d COINS" % [run_animals, "" if run_animals == 1 else "S", run_coins])
+	for def in run_missions:
+		out.append("MISSION DONE: %s  +%d" % [def[2], def[3]])
 	var n := skins_open()
 	if n < SKINS.size():
 		out.append("NEXT BALL  %s  %d / %d" % [SKINS[n][0], int(save.animals), int(SKINS[n][1])])
@@ -797,6 +833,99 @@ func _over_lines() -> Array:
 	else:
 		out.append("TODAY  " + str(daily_for(day)[2]))
 	return out
+
+
+## mission number i: [kind, how many, words, coins it pays]
+static func mission_def(i: int) -> Array:
+	var m: Array = MISSIONS[i % MISSIONS.size()]
+	var tier := mini(i / MISSIONS.size(), 4)
+	var n: int = m[2][tier]
+	var words: String
+	match m[0]:
+		"run_dist":
+			words = m[1] % (("%d M" % n) if n < 1000 else ("%.1f KM" % (n / 1000.0)))
+		"tot_monsters":
+			words = m[1] % [n, "" if n == 1 else "S"]
+		_:
+			words = m[1] % n
+	return [m[0], n, words, 30 + 20 * tier]
+
+
+## the three missions you have now; the first time, the first three
+func _missions() -> Array:
+	var ms: Array = save.missions
+	if ms.size() < 3:
+		ms = []
+		for i in 3:
+			ms.append({"i": i, "p": 0})
+		save.missions = ms
+		save.mission_i = 3
+	return ms
+
+
+## something that counts for a mission happened: "best" ones keep the most you reached in one run (a new run
+## starts again from nothing), the others add up across runs
+func _mission(kind: String, v: int, best := false) -> void:
+	if mode != "endless" or state != S.PLAY:
+		return
+	var ms := _missions()
+	for j in ms.size():
+		var m: Dictionary = ms[j]
+		var def := mission_def(int(m.i))
+		if def[0] != kind:
+			continue
+		m.p = maxi(int(m.p), v) if best else int(m.p) + v
+		if int(m.p) < int(def[1]):
+			continue
+		# done: it pays, and the next mission takes its place
+		save.coins = int(save.coins) + int(def[3])
+		run_coins += int(def[3])
+		run_missions.append(def)
+		ms[j] = {"i": int(save.mission_i), "p": 0}
+		save.mission_i = int(save.mission_i) + 1
+		_ev("mission", {"i": m.i})
+		if auto:
+			print("MISSION %s d=%d" % [def[2], int(dist)])
+		hud.flash_screen(Hud.GOLD, 0.3, 0.6)
+		sfx.play("shatter2", -6.0, 1.9)
+		vibe(40)
+		_save()
+
+
+## the start of a run: missions that count one run start again from nothing
+func _missions_new_run() -> void:
+	for m: Dictionary in _missions():
+		if str(mission_def(int(m.i))[0]).begins_with("run_"):
+			m.p = 0
+
+
+func _mission_lines() -> Array:
+	var out := []
+	for m: Dictionary in _missions():
+		var def := mission_def(int(m.i))
+		var prog := ""
+		if def[0] != "run_dist" and def[0] != "run_flow" and int(def[1]) > 1:
+			prog = "  %d/%d" % [int(m.p), int(def[1])]
+		out.append([def[2] + prog, int(def[3])])
+	return out
+
+
+func _on_trail(dir: int) -> void:
+	save.trail = posmod(int(save.trail) + dir, int(save.trails))
+	_save()
+	_show_menu()
+
+
+func _on_trail_buy() -> void:
+	var n := int(save.trails)
+	if n >= TRAILS.size() or int(save.coins) < int(TRAILS[n][1]):
+		return
+	save.coins = int(save.coins) - int(TRAILS[n][1])
+	save.trails = n + 1
+	save.trail = n
+	_save()
+	hud.flash_screen(TRAILS[n][2], 0.35, 0.6)
+	_show_menu()
 
 
 ## more flow: when it reaches the next level, you feel it (and from then on it stays with you)
@@ -811,6 +940,7 @@ func flow_add(n: int) -> void:
 		return
 	flow_lvl = lvl
 	_ev("flow", {"lvl": lvl})
+	_mission("run_flow", lvl, true)
 	if auto:
 		print("FLOW %d d=%d" % [lvl, int(dist)])
 	var c: Color = FLOW_COLS[lvl]
@@ -846,6 +976,7 @@ func near_miss(at: Vector3) -> void:
 	fov_kick = maxf(fov_kick, 6.0)
 	balls += 2
 	flow_add(3)
+	_mission("tot_near", 1)
 	hud.flash_screen(Color(1, 1, 1), 0.18, 0.35)
 	fx.glitter(at, Color(1, 1, 1), 1.0)
 	sfx.play("throw", -2.0, 0.6)
@@ -858,6 +989,12 @@ func animal_down(kind: String) -> void:
 		return
 	run_animals += 1
 	flow_add(3)
+	_mission("run_animals", run_animals, true)
+	_mission("tot_animals", 1)
+	if kind in Obstacles.ANIMAL_SKY:
+		_mission("tot_birds", 1)
+	if kind == Obstacles.MONSTER:
+		_mission("tot_monsters", 1)
 	if kind == Obstacles.MONSTER:
 		run_monsters += 1
 	var before := skins_open()
@@ -939,6 +1076,8 @@ func _daily_check() -> void:
 		return
 	save.daily_streak = (int(save.daily_streak) + 1) if int(save.daily_day) == day - 1 else 1
 	save.daily_day = day
+	save.coins = int(save.coins) + DAILY_COINS
+	run_coins += DAILY_COINS
 	daily_done_now = true
 	_save()
 	_ev("daily", {"streak": save.daily_streak})
@@ -961,6 +1100,9 @@ func _game_over() -> void:
 		var nb := d > int(save.best)
 		if nb:
 			save.best = d
+		var earned := d / 40 + run_animals * 2
+		run_coins += earned
+		save.coins = int(save.coins) + earned
 		_save()
 		hud.show_over_endless(d, save.best, nb, score)
 		hud.show_over_extra(_over_lines())
@@ -2185,6 +2327,7 @@ func _process(delta: float) -> void:
 	if daily_t > 0.5:
 		daily_t = 0.0
 		_daily_check()
+		_mission("run_dist", int(dist), true)
 	_check_gates(prev)
 	_update_balls(dt)
 	_update_shards(dt)
@@ -2528,7 +2671,8 @@ func _throw(dir: Vector3) -> void:
 		mi.material_override = marble_mats[1] if power == "iron" else marble_mats[0]
 		mi.position = from
 		root3d.add_child(mi)
-		flying.append({"node": mi, "v": d2 * (BALL_SPEED + speed), "life": 0.0, "pts": [from], "col": Color(0.78, 0.82, 0.88), "shot": shot, "landed": false, "spent": false, "walls": 0})
+		var tr: Array = TRAILS[clampi(int(save.trail), 0, int(save.trails) - 1)] if mode != "level1" else TRAILS[0]
+		flying.append({"node": mi, "v": d2 * (BALL_SPEED + speed), "life": 0.0, "pts": [from], "col": tr[2], "w": tr[3], "rb": tr[4], "shot": shot, "landed": false, "spent": false, "walls": 0})
 	# you feel the weight leave your hand
 	fov_kick = maxf(fov_kick, 0.6)
 	shake = maxf(shake, 0.06)

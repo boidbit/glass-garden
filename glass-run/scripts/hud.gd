@@ -9,6 +9,8 @@ signal menu_pressed
 signal pause_pressed
 signal setting_changed(key: String, value: Variant)
 signal skin_step(dir: int)
+signal trail_step(dir: int)
+signal trail_buy
 
 const ACCENT := Color("5ff2dc")
 const GOLD := Color("ffd36b")
@@ -791,6 +793,10 @@ func _fade_in(c: Control) -> void:
 
 # ---------- the home screen ----------
 var skin_btn: SkinButton
+var trail_btn: SkinButton
+var buy_btn: Button
+var coins_label: Label
+var missions_label: Label
 var next_label: Label
 var daily_label: Label
 var over_extra: Label
@@ -848,10 +854,51 @@ func _build_menu() -> Control:
 	next_label = _label("", f600, 19, Color(1, 1, 1, 0.7))
 	next_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(next_label)
+	_gap(col, 10)
+	trail_btn = SkinButton.new()
+	trail_btn.trail = true
+	trail_btn.custom_minimum_size = Vector2(330, 64)
+	trail_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	trail_btn.font = f800
+	trail_btn.pressed.connect(trail_step.emit.bind(1))
+	col.add_child(trail_btn)
+	_gap(col, 8)
+	buy_btn = Button.new()
+	buy_btn.focus_mode = Control.FOCUS_NONE
+	buy_btn.custom_minimum_size = Vector2(330, 48)
+	buy_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	buy_btn.add_theme_font_override("font", f800)
+	buy_btn.add_theme_font_size_override("font_size", 19)
+	for st in ["font_color", "font_hover_color", "font_pressed_color"]:
+		buy_btn.add_theme_color_override(st, Color("0b1a22"))
+	buy_btn.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.55))
+	for st in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = GOLD if st != "pressed" else GOLD.darkened(0.15)
+		sb.set_corner_radius_all(24)
+		buy_btn.add_theme_stylebox_override(st, sb)
+	var sbd := StyleBoxFlat.new()
+	sbd.bg_color = Color(1, 1, 1, 0.06)
+	sbd.set_corner_radius_all(24)
+	buy_btn.add_theme_stylebox_override("disabled", sbd)
+	buy_btn.pressed.connect(trail_buy.emit)
+	col.add_child(buy_btn)
 	_gap(col, 16)
 	daily_label = _label("", f800, 20, GOLD, 6)
 	daily_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(daily_label)
+	_gap(col, 12)
+	missions_label = _label("", f600, 18, Color(1, 1, 1, 0.8), 6)
+	missions_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	missions_label.add_theme_constant_override("line_spacing", 4)
+	col.add_child(missions_label)
+	# your coins, top right of the title screen
+	coins_label = _label("", f800, 26, GOLD, 6)
+	coins_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	coins_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	coins_label.position = Vector2(-250, 30)
+	coins_label.size = Vector2(220, 40)
+	c.add_child(coins_label)
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1168,6 +1215,24 @@ func set_menu_extra(skin: String, col: Color, glow: Color, can_change: bool, nex
 	daily_label.text = daily
 
 
+func set_menu_more(coins: int, trail: String, col: Color, rainbow: bool, can_change: bool, buy: String, can_buy: bool, missions: Array) -> void:
+	coins_label.text = "%d COINS" % coins
+	trail_btn.skin = trail
+	trail_btn.col = col
+	trail_btn.glow = col
+	trail_btn.rainbow = rainbow
+	trail_btn.can_change = can_change
+	trail_btn.disabled = not can_change
+	trail_btn.queue_redraw()
+	buy_btn.visible = buy != ""
+	buy_btn.text = ("BUY  " + buy) if can_buy else ("NEXT  " + buy)
+	buy_btn.disabled = not can_buy
+	var lines := ["MISSIONS"]
+	for m in missions:
+		lines.append("%s   +%d" % [m[0], m[1]])
+	missions_label.text = "\n".join(lines)
+
+
 func show_over_extra(lines: Array) -> void:
 	over_extra.text = "\n".join(lines)
 
@@ -1178,6 +1243,8 @@ class SkinButton extends Button:
 	var col := Color.WHITE
 	var glow := Color.WHITE
 	var can_change := false
+	var trail := false
+	var rainbow := false
 	var font: Font
 
 	func _init() -> void:
@@ -1198,12 +1265,19 @@ class SkinButton extends Button:
 		draw_colored_polygon(pill, bg)
 		var c := Vector2(h * 0.55, h * 0.5)
 		var r := h * 0.3
-		draw_circle(c, r + 3.0, Color(glow, 0.45))
-		draw_circle(c, r, col.darkened(0.25))
-		draw_circle(c + Vector2(-r * 0.15, -r * 0.15), r * 0.7, col)
-		draw_circle(c + Vector2(-r * 0.35, -r * 0.35), r * 0.22, Color(1, 1, 1, 0.9))
+		if trail:
+			# a little streak, thin to thick, in the trail's colour
+			for i in 10:
+				var f := i / 10.0
+				var cc := Color.from_hsv(fmod(f * 0.8, 1.0), 0.65, 1.0) if rainbow else col
+				draw_circle(c + Vector2(-r * 1.25 + f * r * 1.7, 0), 2.0 + f * r * 0.5, Color(cc, 0.25 + 0.7 * f))
+		else:
+			draw_circle(c, r + 3.0, Color(glow, 0.45))
+			draw_circle(c, r, col.darkened(0.25))
+			draw_circle(c + Vector2(-r * 0.15, -r * 0.15), r * 0.7, col)
+			draw_circle(c + Vector2(-r * 0.35, -r * 0.35), r * 0.22, Color(1, 1, 1, 0.9))
 		if font:
-			var txt := "BALL  " + skin
+			var txt := ("TRAIL  " if trail else "BALL  ") + skin
 			draw_string(font, Vector2(h * 1.05, h * 0.5 + 9.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(1, 1, 1, 0.95))
 		if can_change:
 			var ax := size.x - h * 0.5

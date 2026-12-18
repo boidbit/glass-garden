@@ -188,6 +188,26 @@ func beam(a: Vector3, b: Vector3, col: Color, life := 0.6, width := 0.07) -> voi
 	beams.append({"a": a, "b": b, "c": col, "t": 0.0, "life": life, "w": width})
 
 
+## a soft round glow facing the camera: bright in the middle, gone at the edge
+func _glow(at: Vector3, r: float, col: Color) -> void:
+	var view := (cam.global_position - at).normalized()
+	var u := view.cross(Vector3.UP).normalized()
+	if u.length_squared() < 0.5:
+		u = Vector3.RIGHT
+	var v := u.cross(view).normalized()
+	var mid := Color(col, 0.75)
+	var edge := Color(col, 0.0)
+	for i in 8:
+		var a0 := TAU * i / 8.0
+		var a1 := TAU * (i + 1) / 8.0
+		lines.surface_set_color(mid)
+		lines.surface_add_vertex(at)
+		lines.surface_set_color(edge)
+		lines.surface_add_vertex(at + (u * cos(a0) + v * sin(a0)) * r)
+		lines.surface_set_color(edge)
+		lines.surface_add_vertex(at + (u * cos(a1) + v * sin(a1)) * r)
+
+
 func _quad_line(a: Vector3, b: Vector3, w0: float, w1: float, c0: Color, c1: Color) -> void:
 	var view := (cam.global_position - (a + b) * 0.5).normalized()
 	var d := (b - a)
@@ -211,8 +231,12 @@ func _quad_line(a: Vector3, b: Vector3, w0: float, w1: float, c0: Color, c1: Col
 	lines.surface_add_vertex(a1)
 
 
+var _t := 0.0
+
+
 ## each frame: the light fades, trails and beams are drawn
 func step(dt: float, trails: Array) -> void:
+	_t += dt
 	if light.visible:
 		light.light_energy *= exp(-dt * 14.0)
 		if light.light_energy < 0.05:
@@ -234,11 +258,25 @@ func step(dt: float, trails: Array) -> void:
 	for tr in trails:
 		var pts: Array = tr.pts
 		var col: Color = tr.col
+		var w: float = tr.get("w", 0.06)
+		var rb: bool = tr.get("rb", false)
+		var a0 := 0.5 if w <= 0.06 else 0.75
 		var n := pts.size()
 		for k in range(n - 1):
 			var f0 := float(k) / n
 			var f1 := float(k + 1) / n
-			_quad_line(pts[k], pts[k + 1], 0.06 * f0, 0.06 * f1, Color(col, 0.5 * f0), Color(col, 0.5 * f1))
+			var c0 := col
+			var c1 := col
+			if rb:
+				# the rainbow trail: the colours run along it
+				var h := _t * 0.6
+				c0 = Color.from_hsv(fmod(h + f0 * 0.8, 1.0), 0.65, 1.0)
+				c1 = Color.from_hsv(fmod(h + f1 * 0.8, 1.0), 0.65, 1.0)
+			_quad_line(pts[k], pts[k + 1], w * f0, w * f1, Color(c0, a0 * f0), Color(c1, a0 * f1))
+		# a trail you chose also glows round the ball, so you see it from behind too
+		if w > 0.06 and n > 0:
+			var gc := col if not rb else Color.from_hsv(fmod(_t * 0.6 + 0.8, 1.0), 0.65, 1.0)
+			_glow(pts[n - 1], 0.3 + w * 3.0, gc)
 	var j := beams.size() - 1
 	while j >= 0:
 		var b: Dictionary = beams[j]
