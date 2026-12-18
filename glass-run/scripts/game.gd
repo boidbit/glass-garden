@@ -37,6 +37,11 @@ var world := ""
 var t := 0.0
 var shake := 0.0
 var fov_kick := 0.0
+const GLOW_BASE := 0.8
+var glow_kick := 0.0   # a burst of glow (a boss, a near miss, a new flow level) that fades
+# a phone that can't keep up drops the glow pass (a pass over the whole picture) for the rest of the session
+var slow_t := 0.0
+var glow_off := false
 var over_t := -1.0
 var hitstop_until := 0
 var slow_until := 0.0
@@ -379,6 +384,17 @@ func _apply_quality() -> void:
 	if fx:
 		fx.quality = q
 	Glass.set_quality(q)
+	# Rich: what is bright (neon, the glint on glass, a hot ball) glows a little past its edges, and the colours
+	# are a touch fuller. Smooth leaves both out (they cost a phone a pass over the whole picture).
+	if env:
+		env.glow_enabled = q > 0 and not glow_off
+		env.glow_intensity = GLOW_BASE
+		env.glow_hdr_threshold = 0.9
+		env.glow_bloom = 0.0
+		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+		env.adjustment_enabled = q > 0
+		env.adjustment_saturation = 1.12
+		env.adjustment_contrast = 1.04
 
 
 func vibe(ms: int) -> void:
@@ -950,6 +966,7 @@ func flow_add(n: int) -> void:
 	sfx.set_flow(lvl)
 	sfx.play("shatter2", -8.0, 1.6 + 0.15 * lvl)
 	fov_kick = maxf(fov_kick, 3.0)
+	glow_kick = maxf(glow_kick, 0.6)
 	vibe(25)
 	_apply_skin()
 
@@ -972,6 +989,7 @@ func boss_down() -> void:
 	if auto:
 		print("BOSS DOWN d=%d" % int(dist))
 	balls += 10
+	glow_kick = maxf(glow_kick, 1.2)
 	flow_add(5)
 	_mission("tot_monsters", 1)
 	slow_until = t + 1.1
@@ -990,6 +1008,7 @@ func near_miss(at: Vector3) -> void:
 	slow_until = t + 0.4
 	hitstop_until = _ms() + 40
 	fov_kick = maxf(fov_kick, 6.0)
+	glow_kick = maxf(glow_kick, 0.8)
 	balls += 2
 	flow_add(3)
 	_mission("tot_near", 1)
@@ -2276,6 +2295,7 @@ func _process(delta: float) -> void:
 	if shorts:
 		_shorts_step()
 	var dt := minf(delta, 1.0 / 20.0)
+	_watch_speed(delta)
 	if _ms() < hitstop_until:
 		dt *= 0.08
 	if t < slow_until:
@@ -2416,9 +2436,27 @@ func _mult() -> int:
 	return 1 + combo_n / 3 + flow_lvl
 
 
+## On a phone, if the frames come well under the target for 4 s of play, glow and colour go off (the Rich
+## setting itself stays as the player chose it).
+func _watch_speed(dt: float) -> void:
+	if glow_off or not env or not env.glow_enabled or not OS.has_feature("mobile") or state != S.PLAY:
+		return
+	var real_dt := dt
+	var want := 1.0 / float(Engine.max_fps if Engine.max_fps > 0 else 60)
+	slow_t = slow_t + real_dt if real_dt > want * 1.45 else maxf(0.0, slow_t - real_dt * 0.5)
+	if slow_t > 4.0:
+		glow_off = true
+		env.glow_enabled = false
+		env.adjustment_enabled = false
+		print("GLOW OFF: frames too slow")
+
+
 func _place_camera(dt: float) -> void:
 	shake = maxf(0.0, shake - dt * 1.8)
 	fov_kick = maxf(0.0, fov_kick - dt * 12.0)
+	glow_kick = maxf(0.0, glow_kick - dt * 1.5)
+	if env and env.glow_enabled:
+		env.glow_intensity = GLOW_BASE + 0.12 * flow_lvl + glow_kick
 	var sway := sin(dist * 0.11) * 0.06
 	var bob := sin(dist * 0.9) * 0.025 if state == S.PLAY else 0.0
 	var off := Vector3.ZERO
