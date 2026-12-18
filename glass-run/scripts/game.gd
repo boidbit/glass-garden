@@ -146,6 +146,7 @@ const HERD_EVERY := 700.0     # and then one every 700 m
 const HERD_LEN := 120.0
 var herd_seed := 0
 var herd_passby := false      # set while a herd animal that only runs past is built
+var boss_spawn := false       # set while a world's boss animal is built
 var herd_spawn := false       # set while any herd animal is built
 # moving left and right, in a herd only: a swipe moves you; a tap still throws (on letting go, or held a moment)
 const STEER_R := 3.4
@@ -845,7 +846,7 @@ static func mission_def(i: int) -> Array:
 		"run_dist":
 			words = m[1] % (("%d M" % n) if n < 1000 else ("%.1f KM" % (n / 1000.0)))
 		"tot_monsters":
-			words = m[1] % [n, "" if n == 1 else "S"]
+			words = "BRING DOWN A MONSTER OR A BOSS" if n == 1 else "BRING DOWN %d MONSTERS OR BOSSES" % n
 		_:
 			words = m[1] % n
 	return [m[0], n, words, 30 + 20 * tier]
@@ -961,6 +962,21 @@ func _flow_lost() -> void:
 	hud.set_flow(0, FLOW_COLS[0])
 	sfx.set_flow(0)
 	_apply_skin()
+
+
+## a world's boss brought down: ten balls, a burst of flow, and a long golden moment
+func boss_down() -> void:
+	if state != S.PLAY:
+		return
+	_ev("boss")
+	if auto:
+		print("BOSS DOWN d=%d" % int(dist))
+	balls += 10
+	flow_add(5)
+	_mission("tot_monsters", 1)
+	slow_until = t + 1.1
+	hud.flash_screen(Hud.GOLD, 0.45, 1.0)
+	fx.glitter(cam.global_position + Vector3(0, 0, -9.0), Hud.GOLD, 1.4)
 
 
 ## a charging animal that went past you by a hair: you moved at the last moment
@@ -1636,6 +1652,11 @@ func _spawn_in(a: float, b: float) -> void:
 						_jars(d)
 					"boss":
 						Obstacles.finale(self, d, Rooms.world_of(rr))
+						# before the world's spinning rose of glass, its boss: the world's own animal, grown
+						var w := Rooms.world_of(rr)
+						boss_spawn = true
+						Obstacles.animal(self, Obstacles.BOSS_ANIMAL.get(w, "bull"), d - 32.0, rr)
+						boss_spawn = false
 					_:
 						var kind: String = e[1]
 						# half the plain panes of the hand-made rooms become one of the other shapes of glass
@@ -4552,6 +4573,39 @@ func _ball_tests() -> void:
 			if q.alive:
 				left += 1
 		_report("%s: two hits bring it down" % ty, left == 0 and balls > hb, "alive=%d balls %+d" % [left, balls - hb])
+	# 3e3. a world's boss: grown, and it stands three hits; the fourth brings it down
+	for ty in ["bull", "fish"]:
+		_test_room()
+		boss_spawn = true
+		Obstacles.build(self, ty, 60.0, 3)
+		boss_spawn = false
+		var bsg: GGate = gates[gates.size() - 1]
+		dist = 12.0
+		t = 2.0
+		_move_gates()
+		var parts := []
+		for q: GPane in bsg.panes:
+			if q.kind != "eye":
+				parts.append(q)
+		var hb := balls
+		var standing_after_3 := false
+		for k in 4:
+			for q: GPane in parts:
+				if q.alive:
+					break_pane(q, Vector2.ZERO, Vector3(0, 0, -1))
+					break
+			_sim(0.3)
+			if k == 2:
+				standing_after_3 = false
+				for q: GPane in parts:
+					if q.alive:
+						standing_after_3 = true
+		_sim(3.5)
+		var left := 0
+		for q: GPane in bsg.panes:
+			if q.alive:
+				left += 1
+		_report("boss %s: stands three hits, the fourth brings it down" % ty, standing_after_3 and left == 0 and balls > hb, "alive=%d balls %+d" % [left, balls - hb])
 	# 3e3. one in a herd that only runs past keeps to its side and is never in your way
 	_test_room()
 	herd_passby = true

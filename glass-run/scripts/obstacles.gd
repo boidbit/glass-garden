@@ -769,6 +769,8 @@ const ANIMAL_NAMES := {"wolf": "WOLF", "bull": "BULL", "deer": "STAG", "bird": "
 const ANIMAL_SKY := ["bird", "fish"]
 # the monster is not one of the animals that come by turns: the game sends it now and then, far into a run
 const MONSTER := "monster"
+# each world's boss: its own animal, grown
+const BOSS_ANIMAL := {"neon": "bull", "ocean": "fish", "aurora": "bird", "dunes": "wolf", "ice": "deer"}
 # the animals with legs: a leg shot off makes one stumble, and three hits to the legs bring it down
 const LEGGED := ["wolf", "bull", "deer", "monster"]
 const LEG_NAMES := ["fl", "fr", "hl", "hr"]
@@ -904,6 +906,11 @@ static func animal(G, kind: String, d: float, r: int) -> void:
 			parts.append([_tri(Vector2(-0.3, EYE + 0.4), Vector2(0.35, EYE + 0.42), Vector2(-0.25, EYE + 0.85)), "beast", "f", 0.02, "mid", false])
 			parts.append([_tri(Vector2(0.1, EYE - 0.2), Vector2(0.45, EYE - 0.25), Vector2(-0.05, EYE - 0.55)), "beast", "f", -0.05, "root", false])
 			parts.append([Glass.ngon(7, 0.08, Vector2(0.68, EYE + 0.12)), "eye", "f", -0.04, "root", false, true])
+	# a world's boss: its own animal, nearly twice the size, slower, and it takes four hits to bring down
+	var boss: bool = G.boss_spawn
+	var big_k := 1.75 if boss else 1.0
+	if boss:
+		A.run *= 0.8
 	# build the glass (the run's first animal is all thin glass: one ball to the head brings it down)
 	var easy: bool = G.opener
 	var built := []
@@ -913,7 +920,7 @@ static func animal(G, kind: String, d: float, r: int) -> void:
 		var plane: String = e[2]
 		var p: GPane
 		if plane == "f":
-			p = G.pane(g, e[0], d + float(e[3]), e[1], -1, e[5])
+			p = G.pane(g, e[0], d + float(e[3]), e[1], -1, e[5] or boss)
 		else:
 			# a plane seen from above (the back) or from the side (the flanks): turned about its corner
 			p = G.pane(g, e[0], d, e[1], -1, false)
@@ -923,12 +930,18 @@ static func animal(G, kind: String, d: float, r: int) -> void:
 			p.node.transform = Transform3D(bs, Vector3(corner.x, corner.y, -(d + corner.z)) + bs * Vector3(c.x, c.y, 0))
 			p.base = p.node.transform
 		p.node.mesh = Glass.mosaic_mesh(p.poly, e[1], 0.16 if e[1] != "eye" else 0.06)
+		if boss and e[1] != "eye":
+			p.node.material_override = _boss_mat()
 		built.append(p)
 	# the head and the face (snout, nose, eyes, beak): a hit on any of them breaks the whole animal, once
 	# (the monster's head takes two balls, and brings six balls back)
 	var down := [false]
 	var bonus := 6 if kind == MONSTER else 3
+	if boss:
+		bonus = 10
 	for i in built.size():
+		if boss:
+			break
 		if i != head and not (parts[i].size() > 6 and parts[i][6]):
 			continue
 		var hp: GPane = built[i]
@@ -943,7 +956,8 @@ static func animal(G, kind: String, d: float, r: int) -> void:
 	# in a herd you can move left and right: one that charges keeps turning towards where you are until it is
 	# close, then holds its line, so a quick move aside at the last moment lets it go past
 	var herd: bool = G.herd_spawn
-	var st := {"legs": 0, "hits": 0, "hit_t": -99.0, "side": 1.0, "fall_t": -1.0, "passby": passby, "herd": herd, "aim": 0.0}
+	var st := {"legs": 0, "hits": 0, "hit_t": -99.0, "side": 1.0, "fall_t": -1.0, "passby": passby, "herd": herd, "aim": 0.0,
+		"need": 4 if boss else HITS_TO_FALL, "boss": boss}
 	if kind in LEGGED:
 		for i in built.size():
 			var bn: String = parts[i][4]
@@ -957,10 +971,11 @@ static func animal(G, kind: String, d: float, r: int) -> void:
 		built[i].on_hold = func(): _hit(G, st, "", built, down, kind, bonus)
 	# one that only runs past beside you (in a herd) keeps to its side: it is only in your way if you move into it
 	# a new player's first animal: the same glowing rings as a weak spot, on its front legs (shoot here)
-	if G.teach_legs:
+	if G.teach_legs or boss:
 		for i in built.size():
-			if parts[i][4] in ["flu", "fru"]:
+			if parts[i][4] in ["flu", "fru"] or (boss and (parts[i][4] in ["blu", "bru"] or i == head)):
 				_leg_ring(built[i], G.mark_mat)
+	# (a boss has no one-ball head: every piece of it counts as a hit)
 	# a monster may be only half there: some of them fade out on their own before they reach you
 	var ghost: bool = kind == MONSTER and not G.monster_real and G.beast_rng.randf() < 0.5
 	var gone_at: float = G.beast_rng.randf_range(22.0, 44.0)
@@ -982,6 +997,9 @@ static func animal(G, kind: String, d: float, r: int) -> void:
 					st.aim = lerpf(st.aim, G.steer_x, 0.08)
 				pose.xf = _pose(G, kind, A, bones, d, t, ahead, lane0, ph, st)
 			pp.node.transform = pose.xf[bone] * pp.base
+			if big_k != 1.0:
+				# grown about the point on the floor under it, where it meets you
+				pp.node.transform = Transform3D(Basis.from_scale(Vector3.ONE * big_k), Vector3(0, 0, -d) * (1.0 - big_k)) * pp.node.transform
 			if ghost and not gone[0]:
 				if ahead < gone_at:
 					gone[0] = true
@@ -1022,11 +1040,11 @@ static func _hit(G, st: Dictionary, leg: String, built: Array, down: Array, kind
 	G.hitstop_until = G._ms() + 55
 	G.shake = maxf(G.shake, 0.22)
 	G.vibe(18)
-	if st.hits < HITS_TO_FALL:
+	if st.hits < int(st.get("need", HITS_TO_FALL)):
 		return
 	if kind not in LEGGED:
 		down[0] = true
-		_felled(G, kind)
+		_felled(G, kind, st.get("boss", false))
 		G.chain_break(built.filter(func(q): return q.alive), "%s DOWN  +%d" % [ANIMAL_NAMES[kind], bonus], bonus)
 		return
 	# down it goes: harmless from here on, and in a moment it breaks
@@ -1042,15 +1060,17 @@ static func _hit(G, st: Dictionary, leg: String, built: Array, down: Array, kind
 			return true
 		if not down[0]:
 			down[0] = true
-			_felled(G, kind)
+			_felled(G, kind, st.get("boss", false))
 			G.chain_break(built.filter(func(q): return q.alive), "%s FELL  +%d" % [ANIMAL_NAMES[kind], bonus], bonus)
 		return false)
 
 
 ## an animal brought down: time slows for a moment and the screen kicks, more for the monster
-static func _felled(G, kind: String) -> void:
-	var big := kind == MONSTER
+static func _felled(G, kind: String, boss := false) -> void:
+	var big := kind == MONSTER or boss
 	G.animal_down(kind)
+	if boss:
+		G.boss_down()
 	G.slow_until = G.t + (0.75 if big else 0.45)
 	G.hitstop_until = G._ms() + (90 if big else 60)
 	G.fov_kick = maxf(G.fov_kick, 7.0 if big else 4.0)
@@ -1058,6 +1078,25 @@ static func _felled(G, kind: String) -> void:
 	G.vibe(60 if big else 35)
 	if big:
 		G.hud.flash_screen(Color("e7c6ff"), 0.35, 0.6)
+
+
+## a boss is glass with gold in it: the same glass, its shine gold and stronger (one material for all its pieces)
+static func _boss_mat() -> Material:
+	var base := Glass.glass_mat as ShaderMaterial
+	if base == null:
+		return Glass.glass_mat
+	if _boss_m == null or _boss_m.shader != base.shader:
+		_boss_m = base.duplicate() as ShaderMaterial
+	for k in ["sky_top", "sky_hor", "ground", "scratch"]:
+		_boss_m.set_shader_parameter(k, base.get_shader_parameter(k))
+	_boss_m.set_shader_parameter("shine_a", Color("ffd36b"))
+	_boss_m.set_shader_parameter("shine_b", Color("ffb627"))
+	_boss_m.set_shader_parameter("strength", 1.6)
+	_boss_m.set_shader_parameter("film", 1.4)
+	return _boss_m
+
+
+static var _boss_m: ShaderMaterial
 
 
 ## the glowing ring of a weak spot, on a leg: the same sign as everywhere else in the game for "shoot here"
