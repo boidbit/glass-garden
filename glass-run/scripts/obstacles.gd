@@ -992,6 +992,15 @@ static func animal(G, kind: String, d: float, r: int) -> void:
 				pp.node.visible = ahead > gone_at + 14.0 or int(t * 15.0) % 3 != 0
 			# it runs at you: what breaks off it flies on at you
 			pp.vel = Vector3(0, 0, A.run * G.speed)
+			# a charger in a herd that went past you without touching you, by a hair: a near miss
+			if is_head and herd and not passby and not down[0] and st.fall_t < 0.0:
+				if ahead < 6.0 and not st.has("c0"):
+					st.c0 = G.crashes
+				elif ahead < -3.0 and st.has("c0") and not st.has("nm"):
+					st.nm = true
+					var hx: float = pp.node.global_position.x
+					if G.crashes == st.c0 and absf(hx - G.cam.global_position.x) < 2.7:
+						G.near_miss(pp.node.global_position + Vector3(0, 0, -2.0))
 			if is_head and not passby and not warned[0] and ahead < 70.0 and ahead > 20.0:
 				warned[0] = true
 				G.animal_warn(ANIMAL_NAMES[kind])

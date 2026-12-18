@@ -39,6 +39,18 @@ var _pulse := 0.0
 var ring: Ring
 var power_badge: PowerBadge
 var flash: ColorRect
+var edge: ColorRect
+const EDGE_SHADER := """
+shader_type canvas_item;
+uniform vec4 col : source_color = vec4(1.0);
+uniform float k = 0.0;
+void fragment() {
+	vec2 q = abs(UV - 0.5) * 2.0;
+	float e = max(q.x * 0.85, q.y);
+	float a = smoothstep(0.62, 1.0, e) * k * (0.8 + 0.2 * sin(TIME * 5.0));
+	COLOR = vec4(col.rgb, a);
+}
+"""
 var menu: Control
 var levels: Control
 var settings: Control
@@ -81,6 +93,16 @@ func _ready() -> void:
 	pause_panel = _build_pause()
 	over_panel = _build_over()
 	done_panel = _build_done()
+	# flow: the edges of the screen glow in the colour of its level
+	edge = ColorRect.new()
+	edge.set_anchors_preset(Control.PRESET_FULL_RECT)
+	edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var em := ShaderMaterial.new()
+	em.shader = Shader.new()
+	em.shader.code = EDGE_SHADER
+	edge.material = em
+	edge.visible = false
+	root.add_child(edge)
 	flash = ColorRect.new()
 	flash.set_anchors_preset(Control.PRESET_FULL_RECT)
 	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -549,6 +571,15 @@ func flash_screen(col: Color, a := 0.45, dur := 0.4) -> void:
 	flash.color = Color(col.r, col.g, col.b, a)
 	_flash_tw = create_tween()
 	_flash_tw.tween_property(flash, "color:a", 0.0, dur)
+
+
+## flow level 0..4 in its colour: the edges glow, and the distance takes the colour
+func set_flow(lvl: int, col: Color) -> void:
+	edge.visible = lvl > 0
+	var m := edge.material as ShaderMaterial
+	m.set_shader_parameter("col", col)
+	m.set_shader_parameter("k", 0.22 + 0.1 * lvl)
+	dist_label.add_theme_color_override("font_color", Color(1, 1, 1, 0.9) if lvl == 0 else col.lightened(0.2))
 
 
 func popup(text: String, at: Vector2, col := ACCENT) -> void:

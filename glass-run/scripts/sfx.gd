@@ -44,6 +44,10 @@ var _pulse_k := 0.0
 # making a short: no music (the video brings its own), and the heartbeat keeps time by frames
 var shorts := false
 var _quitting := false
+# flow: the music comes up a little with each level; running into glass makes it dull for a moment
+var _flow_db := 0.0
+var _muffle_left := 0.0
+var _lp: AudioEffectLowPassFilter
 
 
 func _ready() -> void:
@@ -69,8 +73,18 @@ func _process(dt: float) -> void:
 		music_old.volume_db -= dt * 30.0
 		if music_old.volume_db < -50.0:
 			music_old.stop()
-	if music.playing and music.volume_db < -9.0:
-		music.volume_db = minf(-9.0, music.volume_db + dt * 25.0)
+	var top := -9.0 + _flow_db
+	if music.playing and music.volume_db < top:
+		music.volume_db = minf(top, music.volume_db + dt * 25.0)
+	elif music.playing and music.volume_db > top + 0.05:
+		music.volume_db = maxf(top, music.volume_db - dt * 6.0)
+	if _lp:
+		var want := 20000.0
+		if _muffle_left > 0.0:
+			_muffle_left -= dt
+			want = 450.0
+		# it closes at once and opens again slowly
+		_lp.cutoff_hz = want if want < _lp.cutoff_hz else lerpf(_lp.cutoff_hz, want, 1.0 - exp(-dt * 1.6))
 	# the heartbeat comes up while the game says the run is going badly, and dies away when it stops saying so
 	var live := (Engine.get_process_frames() - _tension_frame < 10 if shorts else Time.get_ticks_msec() - _tension_at < 300) and music_on
 	_pulse_k += ((_tension if live else 0.0) - _pulse_k) * minf(1.0, dt * 3.0)
@@ -139,6 +153,9 @@ func _bus() -> void:
 		mv.wet = 0.3
 		mv.dry = 1.0
 		AudioServer.add_bus_effect(mi, mv)
+		_lp = AudioEffectLowPassFilter.new()
+		_lp.cutoff_hz = 20000.0
+		AudioServer.add_bus_effect(mi, _lp)
 	for p in [music, music_old, pulse]:
 		p.bus = "Music"
 
@@ -203,6 +220,16 @@ func set_tension(k: float) -> void:
 	_tension = clampf(k, 0.0, 1.0)
 	_tension_at = Time.get_ticks_msec()
 	_tension_frame = Engine.get_process_frames()
+
+
+## how much flow there is, 0..4: the music a little louder and fuller with each level
+func set_flow(lvl: int) -> void:
+	_flow_db = 1.2 * lvl
+
+
+## the music goes dull, as if under water, then clears again
+func muffle(sec: float) -> void:
+	_muffle_left = sec
 
 
 ## where the beat is now, 0..1

@@ -65,6 +65,16 @@ const SKINS := [
 	["PRISM", 300, Color("b8f4ff"), Color("5ff2dc")],
 ]
 var run_animals := 0
+# flow: throws that break glass, one after another, without running into any (an animal brought down or a
+# near miss counts three). It climbs through four levels; each one makes
+# the music fuller, the view wider, the ball hotter and the edges of the screen glow, and counts for more points.
+# Running into glass drops it to nothing, and the music goes dull for a moment.
+const FLOW_AT := [0, 8, 22, 45, 80]
+const FLOW_COLS := [Color(1, 1, 1), Color("7ff3ff"), Color("ffd36b"), Color("ff6bd6"), Color("b8f4ff")]
+var flow := 0
+var flow_lvl := 0
+var flow_fov := 0.0
+var near_misses := 0
 var run_monsters := 0
 var daily_done_now := false
 var daily_t := 0.0
@@ -712,6 +722,11 @@ func _start(m: String, from_room := 0) -> void:
 	balls = START_BALLS
 	run_animals = 0
 	run_monsters = 0
+	near_misses = 0
+	flow = 0
+	flow_lvl = 0
+	hud.set_flow(0, FLOW_COLS[0])
+	sfx.set_flow(0)
 	daily_done_now = false
 	daily_t = 0.0
 	_apply_skin()
@@ -761,6 +776,8 @@ func _show_menu() -> void:
 
 
 func _to_menu() -> void:
+	hud.set_flow(0, FLOW_COLS[0])
+	sfx.set_flow(0)
 	state = S.MENU
 	_reset("menu")
 	_show_menu()
@@ -782,11 +799,65 @@ func _over_lines() -> Array:
 	return out
 
 
+## more flow: when it reaches the next level, you feel it (and from then on it stays with you)
+func flow_add(n: int) -> void:
+	if mode == "calm" or state != S.PLAY:
+		return
+	flow += n
+	var lvl := flow_lvl
+	while lvl < FLOW_AT.size() - 1 and flow >= FLOW_AT[lvl + 1]:
+		lvl += 1
+	if lvl == flow_lvl:
+		return
+	flow_lvl = lvl
+	_ev("flow", {"lvl": lvl})
+	if auto:
+		print("FLOW %d d=%d" % [lvl, int(dist)])
+	var c: Color = FLOW_COLS[lvl]
+	hud.flash_screen(c, 0.22, 0.5)
+	hud.set_flow(lvl, c)
+	sfx.set_flow(lvl)
+	sfx.play("shatter2", -8.0, 1.6 + 0.15 * lvl)
+	fov_kick = maxf(fov_kick, 3.0)
+	vibe(25)
+	_apply_skin()
+
+
+func _flow_lost() -> void:
+	if flow_lvl > 0:
+		sfx.muffle(1.6)
+	flow = 0
+	flow_lvl = 0
+	hud.set_flow(0, FLOW_COLS[0])
+	sfx.set_flow(0)
+	_apply_skin()
+
+
+## a charging animal that went past you by a hair: you moved at the last moment
+func near_miss(at: Vector3) -> void:
+	if state != S.PLAY or mode == "calm":
+		return
+	near_misses += 1
+	_ev("near_miss")
+	if auto:
+		print("NEAR MISS d=%d" % int(dist))
+	slow_until = t + 0.4
+	hitstop_until = _ms() + 40
+	fov_kick = maxf(fov_kick, 6.0)
+	balls += 2
+	flow_add(3)
+	hud.flash_screen(Color(1, 1, 1), 0.18, 0.35)
+	fx.glitter(at, Color(1, 1, 1), 1.0)
+	sfx.play("throw", -2.0, 0.6)
+	vibe(30)
+
+
 ## an animal brought down: it counts for the run, for new balls and for today's challenge
 func animal_down(kind: String) -> void:
 	if state != S.PLAY or mode != "endless":
 		return
 	run_animals += 1
+	flow_add(3)
 	if kind == Obstacles.MONSTER:
 		run_monsters += 1
 	var before := skins_open()
@@ -816,7 +887,9 @@ func _apply_skin() -> void:
 	var m := marble_mats[0] as StandardMaterial3D
 	m.albedo_color = SKINS[k][2]
 	m.emission = SKINS[k][3]
-	m.emission_energy_multiplier = 0.45 if k == 0 else 0.9
+	m.emission_energy_multiplier = (0.45 if k == 0 else 0.9) + 0.35 * flow_lvl
+	if flow_lvl > 0:
+		m.emission = (SKINS[k][3] as Color).lerp(FLOW_COLS[flow_lvl], 0.45)
 
 
 func _on_skin(dir: int) -> void:
@@ -876,6 +949,8 @@ func _daily_check() -> void:
 
 func _game_over() -> void:
 	state = S.OVER
+	sfx.set_flow(0)
+	hud.set_flow(0, FLOW_COLS[0])
 	over_t = 0.0
 	_ev("over")
 	if shorts:
@@ -2174,7 +2249,7 @@ func _hud_all() -> void:
 
 
 func _mult() -> int:
-	return 1 + combo_n / 3
+	return 1 + combo_n / 3 + flow_lvl
 
 
 func _place_camera(dt: float) -> void:
@@ -2211,7 +2286,8 @@ func _place_camera(dt: float) -> void:
 		var f := flip_k * flip_k * (3.0 - 2.0 * flip_k)
 		roll = lerp_angle(roll, PI * f, 1.0 - exp(-dt * (6.0 if flip_k > 0.0 else 1.5)))
 	cam.rotation = Vector3(deg_to_rad(cam_pitch), sin(dist * 0.05) * 0.015, sin(dist * 0.07) * 0.012 + off.x * 0.1 + roll - steer_lean)
-	cam.fov = 62.0 + clampf((speed - 9.0) * 0.8, 0.0, 6.0) + fov_kick
+	flow_fov = lerpf(flow_fov, 1.6 * flow_lvl if state == S.PLAY else 0.0, 1.0 - exp(-maxf(dt, 0.0) * 1.5))
+	cam.fov = 62.0 + clampf((speed - 9.0) * 0.8, 0.0, 6.0) + fov_kick + flow_fov
 	if shorts:
 		# a tall picture (the angle is top to bottom): about 80 degrees, so the way is not squeezed at the sides
 		# and nothing near the top or bottom edge is pulled long
@@ -2319,6 +2395,9 @@ func _crash(hit: Array, g: GGate) -> void:
 		sfx.play("shatter0", -4.0)
 		return
 	crashes += 1
+	if auto and flow_lvl > 0:
+		print("FLOW LOST d=%d" % int(dist))
+	_flow_lost()
 	# deeper in, running into glass costs more (8 at first, up to 14)
 	balls = maxi(0, balls - CRASH_COST - (mini(6, _room_of(dist) / 5) if mode == "endless" else 0))
 	_ev("crash")
@@ -2607,6 +2686,7 @@ func _count_hit(b: Dictionary) -> void:
 	if not shot.hit:
 		shot.hit = true
 		hits += 1
+		flow_add(1)
 
 
 func _seg_dist2(a: Vector2, b: Vector2, p: Vector2) -> float:
