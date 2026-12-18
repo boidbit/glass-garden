@@ -36,7 +36,6 @@ var crack_rect: TextureRect
 var _crack_tw: Tween
 var _pulse := 0.0
 var ring: Ring
-var dots: MultiDots
 var power_badge: PowerBadge
 var flash: ColorRect
 var menu: Control
@@ -343,14 +342,7 @@ func _build_hud() -> void:
 	combo_label = _label("", f800, 28, ACCENT, 8)
 	combo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	right.add_child(combo_label)
-	dots = MultiDots.new()
-	dots.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	dots.offset_left = 30
-	dots.offset_right = 110
-	dots.offset_top = -300
-	dots.offset_bottom = -20
-	dots.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.add_child(dots)
+	# (the three circles at the bottom left are gone: what they said is now "×2" or "×3" beside the ball count)
 	# a crystal of power at work: its colour, and how much of it is left
 	power_badge = PowerBadge.new()
 	power_badge.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -403,9 +395,6 @@ func set_balls(n: int, multi: int, infinite := false, streak := 0.0) -> void:
 	if ring.frac != streak:
 		ring.frac = streak
 		ring.queue_redraw()
-	if dots.count != multi:
-		dots.count = multi
-		dots.queue_redraw()
 	ball_label.text = "∞" if infinite else str(n)
 	# running low: the number turns red and beats, faster the fewer are left
 	var low := n < 10 and not infinite
@@ -418,8 +407,15 @@ func set_balls(n: int, multi: int, infinite := false, streak := 0.0) -> void:
 	else:
 		ball_label.add_theme_color_override("font_color", INK)
 		ball_label.scale = Vector2.ONE
-	# more than one ball a throw: the ball turns gold
-	multi_label.visible = false
+	# more than one ball a throw: "×2" or "×3" beside the count, popping in when it goes up
+	# (the ring round the ball fills on the way to the next)
+	var mv := multi > 1 and not infinite
+	if mv and (not multi_label.visible or multi_label.text != "×%d" % multi):
+		multi_label.text = "×%d" % multi
+		multi_label.pivot_offset = multi_label.size * 0.5
+		multi_label.scale = Vector2(1.8, 1.8)
+		create_tween().tween_property(multi_label, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	multi_label.visible = mv
 	icon.modulate = Color.WHITE
 
 

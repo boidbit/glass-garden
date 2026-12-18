@@ -854,6 +854,8 @@ func _reset(m: String, from_room := 0) -> void:
 	herd_seed = beast_rng.randi()
 	_set_world(_world_at(dist), true)
 	_stream()
+	if mode == "endless" and from_room == 0:
+		_opening(dist + OPENING_AHEAD)
 	_place_camera(0.0)
 
 
@@ -1846,6 +1848,29 @@ func _door(d: float) -> void:
 	_frame(g, d, Worlds.def(_world_at(d)).accent)
 
 
+## every endless run opens by bursting through a wall of glass, two seconds in: break it with a ball, or it bursts
+## on its own as you reach it. Time slows, the light flares, glass flies everywhere: the run has begun.
+const OPENING_AHEAD := 14.0
+
+
+func _opening(d: float) -> void:
+	var g := new_gate("opening", d)
+	g.opening = true
+	pane(g, Glass.rect(-HALF_W + 0.1, HALF_W - 0.1, 0.05, CEIL - 0.1), d, "thin", -1, false)
+	_frame(g, d, Worlds.def(_world_at(d)).accent)
+
+
+## the opening wall bursts on its own if it is still there as you reach it
+func _opening_step() -> void:
+	for g in gates:
+		if not g.opening or g.burst or g.d - dist > 2.6:
+			continue
+		for p in g.panes:
+			if p.alive:
+				break_pane(p, Vector2(0.0, EYE), Vector3(0, 0, -1), false, false)
+		_door_burst(g)
+
+
 func _exit_gate(d: float) -> void:
 	var g := new_gate("exit", d)
 	g.end_level = true
@@ -1936,6 +1961,8 @@ func _process(delta: float) -> void:
 	_move_gates()
 	_spin_targets(dt)
 	_spectacle_step(dt)
+	if mode == "endless" and dist < 40.0:
+		_opening_step()
 	_check_gates(prev)
 	_update_balls(dt)
 	_update_shards(dt)
@@ -2691,14 +2718,14 @@ func break_pane(p: GPane, lp: Vector2, dir: Vector3, crash := false, quiet := fa
 	var count := clampi(int(K.pieces * clampf(0.6 + area * 0.12, 0.6, 1.6)), 4, 24)
 	if save.quality == 0:
 		count = maxi(4, count * 2 / 3)
-	if p.gate.door:
+	if p.gate.door or p.gate.opening:
 		count = 40 if save.quality > 0 else 26
 	if p.kind == "tempered":
 		var bb := Glass.bounds(p.poly)
 		fx.crumble(xf * Vector3(bb.get_center().x, bb.get_center().y, 0), xf.basis, bb.size * 0.5, L[0], dir)
 		count = 5
 	# a big pane that stands still breaks only where it was hit: a hole, cracks round it, the rest stays
-	var hole: bool = not crash and area > 6.0 and not p.gate.door and not p.move.is_valid() and not p.on_break.is_valid() and p.supports.is_empty() \
+	var hole: bool = not crash and area > 6.0 and not p.gate.door and not p.gate.opening and not p.move.is_valid() and not p.on_break.is_valid() and p.supports.is_empty() \
 		and not (p.kind in ["tempered", "laminated", "blast", "mirror", "frosted"]) and p.charge < 0.0
 	if hole:
 		count = clampi(int(10 + area * 2.2), 12, 34)
@@ -2738,7 +2765,7 @@ func break_pane(p: GPane, lp: Vector2, dir: Vector3, crash := false, quiet := fa
 		v += p.vel
 		if crash:
 			v = away.normalized() * randf_range(2.0, 5.0) / mass + Vector3(0, randf_range(1.0, 3.0), -speed * 0.6)
-		elif p.gate.door:
+		elif p.gate.door or p.gate.opening:
 			# the whole wall bursts away from you, wide
 			v = Vector3(away.x * 1.6, away.y * 1.2 + randf_range(0.5, 2.5), 0) + dir * randf_range(6.0, 14.0)
 		var axis := Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5).normalized()
@@ -2801,7 +2828,7 @@ func break_pane(p: GPane, lp: Vector2, dir: Vector3, crash := false, quiet := fa
 		_collapse(sp)
 	if p.on_break.is_valid():
 		p.on_break.call()
-	if p.gate.door and not crash:
+	if (p.gate.door or p.gate.opening) and not crash:
 		_door_burst(p.gate)
 
 
@@ -3868,14 +3895,18 @@ func _door_burst(g: GGate) -> void:
 	if g.burst:
 		return
 	g.burst = true
-	_ev("door", {"to": _world_at(g.d + 10.0)})
+	_ev("opening" if g.opening else "door", {"to": _world_at(g.d + 10.0)})
 	slow_until = t + 0.6
 	fov_kick = 8.0
 	shake = maxf(shake, 0.5)
 	look_fast_until = t + 3.5
 	hud.flash_screen(Color.WHITE, 0.7, 1.0)
-	if mode != "calm":
+	if mode != "calm" and not g.opening:
 		balls += DOOR_BALLS
+	if g.opening:
+		# the start of the run: a longer slow, and the glass of the whole wall flies at you
+		slow_until = t + 0.9
+		fov_kick = 12.0
 	var c := Vector3(0, EYE, -g.d)
 	fx.flash(c, Color("ffffff"), 6.0)
 	fx.spark(c, Color("e8f6ff"), 90, 2.2)
