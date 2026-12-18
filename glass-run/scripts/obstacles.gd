@@ -1041,6 +1041,7 @@ static func _hit(G, st: Dictionary, leg: String, built: Array, down: Array, kind
 ## an animal brought down: time slows for a moment and the screen kicks, more for the monster
 static func _felled(G, kind: String) -> void:
 	var big := kind == MONSTER
+	G.animal_down(kind)
 	G.slow_until = G.t + (0.75 if big else 0.45)
 	G.hitstop_until = G._ms() + (90 if big else 60)
 	G.fov_kick = maxf(G.fov_kick, 7.0 if big else 4.0)

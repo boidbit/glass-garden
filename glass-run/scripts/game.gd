@@ -53,7 +53,21 @@ var combo_n := 0
 var best_combo := 0
 
 # saved
-var save := {"best": 0, "l1_done": false, "l1_stars": 0, "l1_score": 0, "sound": true, "music": true, "vibe": true, "quality": 1, "fps60": true}
+var save := {"best": 0, "l1_done": false, "l1_stars": 0, "l1_score": 0, "sound": true, "music": true, "vibe": true, "quality": 1, "fps60": true,
+	"animals": 0, "skin": 0, "daily_day": -1, "daily_streak": 0}
+# a reason to come back: every animal you bring down counts towards new balls, and each day has its own challenge
+const SKINS := [
+	["IRON", 0, Color(1, 1, 1), Color(0.55, 0.58, 0.62)],
+	["GOLD", 10, Color("ffd36b"), Color("ffb627")],
+	["RUBY", 30, Color("ff6b85"), Color("ff2d55")],
+	["EMERALD", 75, Color("7dffb5"), Color("1fd47a")],
+	["MONSTER", 150, Color("dcb0ff"), Color("a64dff")],
+	["PRISM", 300, Color("b8f4ff"), Color("5ff2dc")],
+]
+var run_animals := 0
+var run_monsters := 0
+var daily_done_now := false
+var daily_t := 0.0
 
 var cam: Camera3D
 var env: Environment
@@ -155,6 +169,7 @@ var odd_orb_mat: StandardMaterial3D
 var auto := false
 var shots_at: Array = []
 var quit_at := -1.0
+var end_at := -1.0  # test: the run ends here (no balls left), to show the end card
 var _ending := false
 var shot_dir := "user://"
 var test_screen := ""
@@ -192,6 +207,8 @@ func _ready() -> void:
 		elif a.begins_with("--shots="):
 			for s in a.substr(8).split(","):
 				shots_at.append(float(s))
+		elif a.begins_with("--end-at="):
+			end_at = float(a.substr(9))
 		elif a.begins_with("--quit-at="):
 			quit_at = float(a.substr(10))
 		elif a.begins_with("--safe-top="):
@@ -249,10 +266,11 @@ func _ready() -> void:
 	hud.menu_pressed.connect(_to_menu)
 	hud.pause_pressed.connect(_pause)
 	hud.setting_changed.connect(_on_setting)
+	hud.skin_step.connect(_on_skin)
 	hud.start_from.connect(func(r: int): _start("endless", r))
 	_apply_quality()
 	_reset("menu")
-	hud.show_menu(save)
+	_show_menu()
 	sfx.play_music("menu")
 	_warm_up()
 	if auto:
@@ -692,6 +710,11 @@ func _start(m: String, from_room := 0) -> void:
 	remix = from_room / Rooms.COUNT
 	state = S.PLAY
 	balls = START_BALLS
+	run_animals = 0
+	run_monsters = 0
+	daily_done_now = false
+	daily_t = 0.0
+	_apply_skin()
 	jar_streak = 0
 	multi = 1
 	over_t = -1.0
@@ -725,11 +748,130 @@ func _resume() -> void:
 	sfx.play("tick")
 
 
+func _show_menu() -> void:
+	hud.show_menu(save)
+	var k := clampi(int(save.skin), 0, skins_open() - 1)
+	var n := skins_open()
+	var next := ""
+	if n < SKINS.size():
+		next = "NEXT  %s  ·  %d / %d ANIMALS" % [SKINS[n][0], int(save.animals), int(SKINS[n][1])]
+	var day := today()
+	var daily := ("TODAY DONE  ·  STREAK %d" % int(save.daily_streak)) if int(save.daily_day) == day else ("TODAY  " + str(daily_for(day)[2]))
+	hud.set_menu_extra(SKINS[k][0], SKINS[k][2], SKINS[k][3], n > 1, next, daily)
+
+
 func _to_menu() -> void:
 	state = S.MENU
 	_reset("menu")
-	hud.show_menu(save)
+	_show_menu()
 	sfx.play_music("menu")
+
+
+## the lines under the distance on the card at the end of a run: what you brought down, the next ball, today
+func _over_lines() -> Array:
+	var out := []
+	out.append("%d ANIMAL%s THIS RUN" % [run_animals, "" if run_animals == 1 else "S"])
+	var n := skins_open()
+	if n < SKINS.size():
+		out.append("NEXT BALL  %s  %d / %d" % [SKINS[n][0], int(save.animals), int(SKINS[n][1])])
+	var day := today()
+	if int(save.daily_day) == day:
+		out.append("TODAY DONE  ·  STREAK %d" % int(save.daily_streak) if not daily_done_now else "TODAY'S CHALLENGE DONE!  ·  STREAK %d" % int(save.daily_streak))
+	else:
+		out.append("TODAY  " + str(daily_for(day)[2]))
+	return out
+
+
+## an animal brought down: it counts for the run, for new balls and for today's challenge
+func animal_down(kind: String) -> void:
+	if state != S.PLAY or mode != "endless":
+		return
+	run_animals += 1
+	if kind == Obstacles.MONSTER:
+		run_monsters += 1
+	var before := skins_open()
+	save.animals = int(save.animals) + 1
+	if skins_open() > before:
+		# a new ball: it is yours from the next throw
+		save.skin = skins_open() - 1
+		_apply_skin()
+		hud.flash_screen(SKINS[save.skin][3], 0.4, 0.7)
+		sfx.play("multi", 0.0, 1.2)
+	_daily_check()
+
+
+## how many balls are open (the first is always)
+func skins_open() -> int:
+	var n := 0
+	for s in SKINS:
+		if int(save.animals) >= int(s[1]):
+			n += 1
+	return n
+
+
+func _apply_skin() -> void:
+	if marble_mats.is_empty():
+		return
+	var k := clampi(int(save.skin), 0, skins_open() - 1)
+	var m := marble_mats[0] as StandardMaterial3D
+	m.albedo_color = SKINS[k][2]
+	m.emission = SKINS[k][3]
+	m.emission_energy_multiplier = 0.45 if k == 0 else 0.9
+
+
+func _on_skin(dir: int) -> void:
+	save.skin = posmod(int(save.skin) + dir, skins_open())
+	_apply_skin()
+	_save()
+	_show_menu()
+
+
+## today, as a whole number of days (the player's own clock)
+func today() -> int:
+	var tz: Dictionary = Time.get_time_zone_from_system()
+	return int(floor((Time.get_unix_time_from_system() + float(tz.get("bias", 0)) * 60.0) / 86400.0))
+
+
+## today's challenge: [kind, amount, words]. The same for everyone on a day; a new one each day.
+static func daily_for(day: int) -> Array:
+	var r := RandomNumberGenerator.new()
+	r.seed = hash([day, "daily"])
+	match posmod(day, 3):
+		0:
+			var n := 6 + r.randi() % 7
+			return ["animals", n, "BREAK %d ANIMALS IN ONE RUN" % n]
+		1:
+			var m := 600 + 100 * (r.randi() % 8)
+			return ["dist", m, "RUN %s" % (("%d M" % m) if m < 1000 else ("%.1f KM" % (m / 1000.0)))]
+		_:
+			return ["monster", 1, "BRING DOWN A MONSTER"]
+
+
+func _daily_check() -> void:
+	if mode != "endless" or state != S.PLAY:
+		return
+	var day := today()
+	if int(save.daily_day) == day:
+		return
+	var ch := daily_for(day)
+	var done := false
+	match ch[0]:
+		"animals":
+			done = run_animals >= int(ch[1])
+		"dist":
+			done = dist >= float(ch[1])
+		"monster":
+			done = run_monsters >= 1
+	if not done:
+		return
+	save.daily_streak = (int(save.daily_streak) + 1) if int(save.daily_day) == day - 1 else 1
+	save.daily_day = day
+	daily_done_now = true
+	_save()
+	_ev("daily", {"streak": save.daily_streak})
+	hud.flash_screen(Hud.GOLD, 0.45, 0.8)
+	sfx.play("checkpoint", -1.0, 1.15)
+	vibe(50)
 
 
 func _game_over() -> void:
@@ -746,6 +888,7 @@ func _game_over() -> void:
 			save.best = d
 		_save()
 		hud.show_over_endless(d, save.best, nb, score)
+		hud.show_over_extra(_over_lines())
 	else:
 		hud.show_over_level(int(dist), int(Levels.L1_LEN), score)
 
@@ -1963,6 +2106,10 @@ func _process(delta: float) -> void:
 	_spectacle_step(dt)
 	if mode == "endless" and dist < 40.0:
 		_opening_step()
+	daily_t += dt
+	if daily_t > 0.5:
+		daily_t = 0.0
+		_daily_check()
 	_check_gates(prev)
 	_update_balls(dt)
 	_update_shards(dt)
@@ -4491,6 +4638,8 @@ func _test_hooks() -> void:
 		var d := int(shots_at.pop_front())
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(shot_dir + "shot_%d.png" % d)
+	if end_at > 0.0 and dist >= end_at and state == S.PLAY:
+		balls = 0
 	if quit_at > 0.0 and dist >= quit_at:
 		print("END d=%d balls=%d crashes=%d broken=%d score=%d shots=%d hits=%d" % [int(dist), balls, crashes, broken, score, shots, hits])
 		get_tree().quit()

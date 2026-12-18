@@ -8,6 +8,7 @@ signal restart_pressed
 signal menu_pressed
 signal pause_pressed
 signal setting_changed(key: String, value: Variant)
+signal skin_step(dir: int)
 
 const ACCENT := Color("5ff2dc")
 const GOLD := Color("ffd36b")
@@ -758,6 +759,10 @@ func _fade_in(c: Control) -> void:
 
 
 # ---------- the home screen ----------
+var skin_btn: SkinButton
+var next_label: Label
+var daily_label: Label
+var over_extra: Label
 var best_label: Label
 var play_btn: IconButton
 signal start_from(room: int)
@@ -800,6 +805,22 @@ func _build_menu() -> Control:
 	best_label = _label("", f800, 22, Color(1, 1, 1, 0.8))
 	best_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(best_label)
+	_gap(col, 22)
+	# your ball (tap to change, once you have more than one) and what the next one takes
+	skin_btn = SkinButton.new()
+	skin_btn.custom_minimum_size = Vector2(330, 64)
+	skin_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	skin_btn.font = f800
+	skin_btn.pressed.connect(skin_step.emit.bind(1))
+	col.add_child(skin_btn)
+	_gap(col, 8)
+	next_label = _label("", f600, 19, Color(1, 1, 1, 0.7))
+	next_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(next_label)
+	_gap(col, 16)
+	daily_label = _label("", f800, 20, GOLD, 6)
+	daily_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(daily_label)
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1034,6 +1055,11 @@ func _build_over() -> Control:
 	over_sub = _label("", f800, 22, Color(1, 1, 1, 0.65))
 	over_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(over_sub)
+	_gap(col, 18)
+	over_extra = _label("", f800, 21, GOLD)
+	over_extra.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	over_extra.add_theme_constant_override("line_spacing", 6)
+	col.add_child(over_extra)
 	_gap(col, 26)
 	_icon_row(col, [
 		["home", 96.0, false, func(): menu_pressed.emit()],
@@ -1099,6 +1125,60 @@ func _km(m: int) -> String:
 	return ("%.2f km" % (m / 1000.0)) if m >= 1000 else ("%d m" % m)
 
 
+func set_menu_extra(skin: String, col: Color, glow: Color, can_change: bool, next: String, daily: String) -> void:
+	skin_btn.skin = skin
+	skin_btn.col = col
+	skin_btn.glow = glow
+	skin_btn.can_change = can_change
+	skin_btn.disabled = not can_change
+	skin_btn.queue_redraw()
+	next_label.text = next
+	next_label.visible = next != ""
+	daily_label.text = daily
+
+
+func show_over_extra(lines: Array) -> void:
+	over_extra.text = "\n".join(lines)
+
+
+## your ball on the title screen: a little shining ball in its colour, its name, and an arrow if you can change it
+class SkinButton extends Button:
+	var skin := "IRON"
+	var col := Color.WHITE
+	var glow := Color.WHITE
+	var can_change := false
+	var font: Font
+
+	func _init() -> void:
+		flat = true
+		focus_mode = Control.FOCUS_NONE
+
+	func _draw() -> void:
+		var h := size.y
+		var r0 := size.y * 0.5
+		var bg := Color(1, 1, 1, 0.18 if is_pressed() else 0.1)
+		var pill := PackedVector2Array()
+		for i in 13:
+			var a := PI * 0.5 + PI * i / 12.0
+			pill.append(Vector2(r0, r0) + Vector2(cos(a), sin(a)) * r0)
+		for i in 13:
+			var a := -PI * 0.5 + PI * i / 12.0
+			pill.append(Vector2(size.x - r0, r0) + Vector2(cos(a), sin(a)) * r0)
+		draw_colored_polygon(pill, bg)
+		var c := Vector2(h * 0.55, h * 0.5)
+		var r := h * 0.3
+		draw_circle(c, r + 3.0, Color(glow, 0.45))
+		draw_circle(c, r, col.darkened(0.25))
+		draw_circle(c + Vector2(-r * 0.15, -r * 0.15), r * 0.7, col)
+		draw_circle(c + Vector2(-r * 0.35, -r * 0.35), r * 0.22, Color(1, 1, 1, 0.9))
+		if font:
+			var txt := "BALL  " + skin
+			draw_string(font, Vector2(h * 1.05, h * 0.5 + 9.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(1, 1, 1, 0.95))
+		if can_change:
+			var ax := size.x - h * 0.5
+			draw_polyline(PackedVector2Array([Vector2(ax - 6, h * 0.32), Vector2(ax + 6, h * 0.5), Vector2(ax - 6, h * 0.68)]), Color(1, 1, 1, 0.85), 4.0, true)
+
+
 func show_menu(save: Dictionary) -> void:
 	opts = save
 	_hide_all()
@@ -1140,6 +1220,7 @@ func show_over_endless(d: int, best: int, new_best: bool, _score: int) -> void:
 
 func show_over_level(d: int, total: int, score: int) -> void:
 	_hide_all()
+	over_extra.text = ""
 	over_title.text = "FIRST LIGHT"
 	over_big.text = "%d%%" % int(100.0 * d / maxf(1.0, total))
 	over_badge.visible = false
